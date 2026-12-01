@@ -347,3 +347,101 @@ func episodesOf(t *testing.T, db *store.DB, seasonID int64) []domain.Item {
 	}
 	return episodes
 }
+
+// doubleIntroPrinter is the Strange New Worlds shape: a short sting at 0:00,
+// then a cold open of its own length, then the real title sequence. The cold
+// opens differ on purpose — that is what puts the titles at a different
+// alignment in each pair of episodes, and it is the case a matcher that keeps
+// one run per pair gets wrong.
+type doubleIntroPrinter struct{}
+
+const (
+	stingLength  = 20 * time.Second
+	titlesLength = 75 * time.Second
+)
+
+// coldOpenFor is how long this episode spends before its titles. Over five
+// minutes in every case, so these titles are also past where a lone intro is
+// allowed to start.
+func coldOpenFor(path string) time.Duration {
+	// "S01E01 - Part 1.mkv": the episode number's last digit.
+	switch filepath.Base(path)[5] {
+	case '1':
+		return 5*time.Minute + 30*time.Second
+	case '2':
+		return 6 * time.Minute
+	default:
+		return 5*time.Minute + 5*time.Second
+	}
+}
+
+func (doubleIntroPrinter) Head(_ context.Context, path string, window time.Duration) (fingerprint.Print, error) {
+	frame := func(d time.Duration) int { return int(d / fingerprint.FrameDuration) }
+	total := frame(window)
+	cold := frame(coldOpenFor(path))
+
+	hashes := make([]uint32, 0, total)
+	hashes = append(hashes, noise(1, frame(stingLength))...)
+	hashes = append(hashes, noise(seedFor(path), cold)...)
+	hashes = append(hashes, noise(2, frame(titlesLength))...)
+	if rest := total - len(hashes); rest > 0 {
+		hashes = append(hashes, noise(seedFor(path)+1, rest)...)
+	}
+	return fingerprint.Print{Offset: 0, Hashes: hashes[:min(total, len(hashes))]}, nil
+}
+
+// No shared credits: this fixture is about the front of the episode.
+func (doubleIntroPrinter) Tail(_ context.Context, path string, duration, window time.Duration) (fingerprint.Print, error) {
+	frames := int(window / fingerprint.FrameDuration)
+	return fingerprint.Print{Offset: duration - window, Hashes: noise(seedFor(path)+2, frames)}, nil
+}
+
+func TestAShowWithTwoIntrosGetsAMarkerForEach(t *testing.T) {
+	ctx := context.Background()
+	db, s := season(t, 3)
+
+	detector := &detect.Detector{DB: db, Printer: doubleIntroPrinter{}, Workers: 2}
+	result, err := detector.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Intros != 6 {
+		t.Fatalf("want two intros for each of three episodes, got %+v", result)
+	}
+	if result.Credits != 0 {
+		t.Fatalf("this fixture shares no credits: %+v", result)
+	}
+
+	for _, episode := range episodesOf(t, db, s.ID) {
+		found, err := db.Markers(ctx, []int64{episode.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := found[episode.ID]
+		if len(list) != 2 {
+			t.Fatalf("episode %d: got %d markers: %+v", episode.ID, len(list), list)
+		}
+		for _, m := range list {
+			if m.Type != domain.MarkerIntro || m.Source != domain.SourceAudio {
+				t.Errorf("episode %d: marker = %+v", episode.ID, m)
+			}
+		}
+
+		sting, titles := list[0], list[1]
+		if sting.Start > 2*time.Second {
+			t.Errorf("episode %d: sting starts at %v, want the beginning", episode.ID, sting.Start)
+		}
+		if diff := sting.Duration() - stingLength; diff < -2*time.Second || diff > 2*time.Second {
+			t.Errorf("episode %d: sting is %v, want about %v", episode.ID, sting.Duration(), stingLength)
+		}
+		// Past five minutes, which is as late as a lone intro may start: the
+		// titles are believable here only because the sting was found first.
+		if titles.Start <= 5*time.Minute {
+			t.Errorf("episode %d: titles start at %v, want after the cold open", episode.ID, titles.Start)
+		}
+		if diff := titles.Duration() - titlesLength; diff < -2*time.Second || diff > 2*time.Second {
+			t.Errorf("episode %d: titles are %v, want about %v", episode.ID, titles.Duration(), titlesLength)
+		}
+	}
+}

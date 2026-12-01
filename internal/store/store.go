@@ -752,6 +752,16 @@ var migrations = []string{
 	// One local account per cloud identity. Partial, because the empty string
 	// is every ordinary account and they must not collide with each other.
 	`CREATE UNIQUE INDEX users_cloud_subject ON users(cloud_subject) WHERE cloud_subject <> ''`,
+
+	// Every season is looked at again, because the audio matcher changed:
+	// it reports every stretch a season shares rather than only the longest
+	// one, which is what a show with a sting before its title sequence needs.
+	// Without this an existing library keeps the single marker it was given
+	// and the second intro never appears.
+	//
+	// Cheap despite the name of the pass it reopens: fingerprints are cached
+	// per file, so the work is the matching and not another decode.
+	`UPDATE items SET markers_at = 0 WHERE kind = 'season'`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

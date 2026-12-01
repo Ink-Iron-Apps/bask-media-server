@@ -149,7 +149,15 @@ func (d *Detector) Season(ctx context.Context, season domain.Item) (intros, cred
 
 	for _, episode := range list {
 		var found []domain.Marker
-		if span, ok := introSpans[episode.ID]; ok && plausibleIntro(span, episode.Duration) {
+		// In start order, because a show with a double intro — a sting or a
+		// recap at 0:00 and the title sequence after the cold open — gets a
+		// marker for each, and the second is only believable once the first
+		// has been accepted.
+		var earlier bool
+		for _, span := range introSpans[episode.ID] {
+			if !plausibleIntro(span, episode.Duration, earlier) {
+				continue
+			}
 			found = append(found, domain.Marker{
 				ItemID: episode.ID,
 				Type:   domain.MarkerIntro,
@@ -157,9 +165,13 @@ func (d *Detector) Season(ctx context.Context, season domain.Item) (intros, cred
 				End:    span.End,
 				Source: domain.SourceAudio,
 			})
+			earlier = true
 			intros++
 		}
-		if span, ok := creditSpans[episode.ID]; ok && plausibleCredits(span, episode.Duration) {
+		for _, span := range creditSpans[episode.ID] {
+			if !plausibleCredits(span, episode.Duration) {
+				continue
+			}
 			found = append(found, domain.Marker{
 				ItemID: episode.ID,
 				Type:   domain.MarkerCredits,
@@ -309,13 +321,25 @@ func (d *Detector) endFor(ctx context.Context, episode domain.Item, part domain.
 // the credits is that the file ends shortly after it. Shows do put a shared
 // "previously on" or a sponsor read in the middle of an episode, and without
 // this a Skip Intro button appears over it.
+//
+// A title sequence that follows a cold open starts later than one that opens
+// the episode, so a second shared stretch is given more room than the first:
+// Strange New Worlds runs its titles about four minutes in, and The Expanse
+// and Severance are no earlier. On its own, a shared stretch that far into an
+// episode is a recap rather than an intro, which is why the extra room is only
+// for a stretch that follows an intro already found.
 const (
-	introMustStartWithin = 5 * time.Minute
-	creditsMustEndWithin = 5 * time.Minute
+	introMustStartWithin      = 5 * time.Minute
+	laterIntroMustStartWithin = 8 * time.Minute
+	creditsMustEndWithin      = 5 * time.Minute
 )
 
-func plausibleIntro(span markers.Span, duration time.Duration) bool {
-	if span.Start > introMustStartWithin {
+func plausibleIntro(span markers.Span, duration time.Duration, afterAnother bool) bool {
+	mustStartWithin := introMustStartWithin
+	if afterAnother {
+		mustStartWithin = laterIntroMustStartWithin
+	}
+	if span.Start > mustStartWithin {
 		return false
 	}
 	// An "intro" that reaches the end of the episode is the whole episode.
