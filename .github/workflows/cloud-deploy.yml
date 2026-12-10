@@ -12,7 +12,7 @@ name: Deploy the cloud account service
 # secret but lives beside it so the workflow reads one place.
 #
 # SIGNING_KEY is not set here. It is a Worker secret, set once with
-# `wrangler secret put`, and a deployment never deletes secrets.
+# `cf workers secrets update`, and a deployment never deletes secrets.
 
 on:
   push:
@@ -72,9 +72,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        # The commit travels as a var so the running Worker can name itself.
-        # Config vars from wrangler.jsonc still apply; --var adds to them.
-        run: npx wrangler deploy --var COMMIT:${{ github.sha }}
+          # The commit travels to the Worker so it can name itself. `cf deploy`
+          # has no `--var`, so it arrives through the environment and
+          # cloudflare.config.ts reads it into the COMMIT binding.
+          COMMIT: ${{ github.sha }}
+        # cf runs the build itself, so there is no separate build step.
+        run: npx cf deploy
 
       - name: Confirm the live service is the commit that was just deployed
         # A deploy that reported success and did not take effect is the failure

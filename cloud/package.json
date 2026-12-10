@@ -4,12 +4,13 @@
   "type": "module",
   "description": "The Bask account service: accounts, servers, invitations and the assertions a server verifies.",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "cf dev",
     "test": "vitest run",
-    "deploy": "wrangler deploy"
+    "deploy": "cf deploy"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "latest",
+    "cf": "^1.0.0",
     "vitest": "4.1.0",
     "wrangler": "4.166.0"
   }
