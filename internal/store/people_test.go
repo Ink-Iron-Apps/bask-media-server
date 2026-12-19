@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -343,5 +344,103 @@ func TestASmartCollectionCanAskWhoMadeIt(t *testing.T) {
 		{Field: domain.SmartDirector, Op: domain.SmartIs},
 	}}); err == nil {
 		t.Fatal("a director rule with no name was accepted")
+	}
+}
+
+func TestACreditCarriesThePersonItPointsAt(t *testing.T) {
+	s := newShelf(t)
+
+	if err := s.db.SetCredits(s.ctx, s.filmA, []store.Credit{
+		credit("Amy Adams", domain.CreditActor, "Louise Banks", 0),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.SetCredits(s.ctx, s.filmB, []store.Credit{
+		credit("Amy Adams", domain.CreditActor, "A Different Part", 0),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := s.db.Credits(s.ctx, s.filmA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.db.Credits(s.ctx, s.filmB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 1 || len(second) != 1 {
+		t.Fatalf("credits = %+v, %+v", first, second)
+	}
+	if first[0].ID == 0 {
+		t.Fatal("a credit read back carries no person id, so nothing can link to the person")
+	}
+	// One person, so one row: the same id from both films is what lets a
+	// client tell that two cast entries are the same person.
+	if first[0].ID != second[0].ID {
+		t.Fatalf("same person, different ids: %d and %d", first[0].ID, second[0].ID)
+	}
+
+	name, err := s.db.PersonName(s.ctx, first[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "Amy Adams" {
+		t.Fatalf("name = %q", name)
+	}
+	if _, err := s.db.PersonName(s.ctx, first[0].ID+10_000); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("missing person = %v, want ErrNotFound", err)
+	}
+}
+
+func TestAPersonsWorkIsWhatTheyActedIn(t *testing.T) {
+	s := newShelf(t)
+
+	if err := s.db.SetCredits(s.ctx, s.filmA, []store.Credit{
+		credit("Amy Adams", domain.CreditActor, "Louise Banks", 0),
+		credit("Denis Villeneuve", domain.CreditDirector, "", 0),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Directed, not acted in: not part of an actor's filmography.
+	if err := s.db.SetCredits(s.ctx, s.filmB, []store.Credit{
+		credit("Amy Adams", domain.CreditDirector, "", 0),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cast, err := s.db.Credits(s.ctx, s.filmA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actor int64
+	for _, entry := range cast {
+		if entry.Role == domain.CreditActor {
+			actor = entry.ID
+		}
+	}
+	if actor == 0 {
+		t.Fatalf("no actor in %+v", cast)
+	}
+
+	items, total, err := s.db.PersonItems(s.ctx, actor, store.Page{Size: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(items) != 1 {
+		t.Fatalf("items = %+v, total = %d", items, total)
+	}
+	if items[0].ID != s.filmA {
+		t.Fatalf("item = %d, want %d", items[0].ID, s.filmA)
+	}
+
+	// Somebody nobody credited has no work rather than an error: a client
+	// opening a stale cast entry gets an empty grid.
+	items, total, err = s.db.PersonItems(s.ctx, actor+10_000, store.Page{Size: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 0 || len(items) != 0 {
+		t.Fatalf("stranger has work: %+v, total = %d", items, total)
 	}
 }

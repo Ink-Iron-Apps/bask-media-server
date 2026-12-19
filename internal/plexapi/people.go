@@ -127,6 +127,59 @@ func (s *Server) personThumb(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// personMedia is one person's filmography: what they are credited in as an
+// actor, which is what a client opens from a name in a cast list.
+//
+// The key is the person's row id, as the cast entries carry it, and not the
+// artwork cache key [personThumb] takes on the route above. The two sit side
+// by side because that is where Plex puts them, and the clients ask for both.
+//
+// Cross-library by nature — somebody is in films and in series — so the
+// container names no section, exactly as the other cross-library listings do.
+func (s *Server) personMedia(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("key"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad person", http.StatusBadRequest)
+		return
+	}
+	name, err := s.db(r.Context()).PersonName(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "no such person", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		s.fail(w, "read person", err)
+		return
+	}
+
+	page := pageFrom(r)
+	// Newest first is what a filmography is read in, and what every client's
+	// own person page shows, so it is the default here rather than the title
+	// order every other listing defaults to.
+	page.Sort, page.Desc = store.SortYear, true
+	if raw := r.URL.Query().Get("sort"); raw != "" {
+		page.Sort, page.Desc = store.ParseSort(raw)
+	}
+	items, total, err := s.db(r.Context()).PersonItems(r.Context(), id, page)
+	if err != nil {
+		s.fail(w, "list a person's work", err)
+		return
+	}
+
+	// No ViewGroup and no section, as the other cross-library listings have
+	// none: a filmography holds films and series together, so naming one kind
+	// would be telling the client something untrue about half the rows.
+	out := container{
+		Identifier:     "com.plexapp.plugins.library",
+		MediaTagPrefix: "/system/bundle/media/flags/",
+		Title2:         name,
+		TotalSize:      total,
+		Offset:         page.Start,
+	}
+	s.appendItems(r.Context(), &out, nil, items, extrasFrom(r))
+	write(w, r, out)
+}
+
 // roleLabel is what a client's menu calls one role.
 func roleLabel(role domain.CreditRole) string {
 	switch role {

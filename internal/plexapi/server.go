@@ -115,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 	authed("GET /library/sections/{id}/actor", s.actorValues)
 	authed("GET /library/sections/{id}/studio", s.studioValues)
 	authed("GET /library/people/{key}", s.personThumb)
+	authed("GET /library/people/{key}/media", s.personMedia)
 	// The rest of the furniture around a grid: what it sorts by, which
 	// letters its titles start with, and the per-library settings request a
 	// client makes on opening one.
@@ -1082,7 +1083,11 @@ func (s *Server) renderItem(
 		case domain.CreditActor:
 			// Plex's "role" attribute is the character, not the job, which
 			// reads backwards and is what the clients look for.
-			one := role{Tag: credit.Name, Role: credit.Part}
+			//
+			// The id is how a client asks for the rest of this person's work,
+			// and how it tells which entry in a cast list is the person whose
+			// filmography it is already showing.
+			one := role{ID: credit.ID, Tag: credit.Name, Role: credit.Part}
 			if credit.Thumb != "" {
 				one.Thumb = "/library/people/" + url.PathEscape(credit.Thumb)
 			}

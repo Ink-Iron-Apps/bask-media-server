@@ -274,6 +274,15 @@ func (p Placement) Known() bool {
 // Plex client reads a Role element, a Jellyfin client a People entry, and
 // the viewing pages a line under the title.
 type Credit struct {
+	// ID is the person this credit points at, and is what a client asks for
+	// the rest of their work with. Zero on a credit that has not been read
+	// back from storage, such as one a provider has just handed over.
+	//
+	// Clients match a cast entry by id rather than by name: a name repeats
+	// across people and is spelled differently by different providers, so a
+	// name match would open one person's filmography from another's credit.
+	ID int64
+
 	Name string
 	Role CreditRole
 

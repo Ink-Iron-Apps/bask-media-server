@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -99,7 +101,7 @@ func (d *DB) creditsFor(ctx context.Context, itemIDs []int64) (map[int64][]Credi
 		args = append(args, id)
 	}
 	rows, err := d.sql.QueryContext(ctx,
-		`SELECT ip.item_id, p.name, ip.role, ip.part, ip.position, p.thumb_key
+		`SELECT ip.item_id, p.id, p.name, ip.role, ip.part, ip.position, p.thumb_key
 		   FROM item_people ip JOIN people p ON p.id = ip.person_id
 		  WHERE ip.item_id IN (`+questionMarks(len(itemIDs))+`)
 		  ORDER BY ip.item_id, ip.role, ip.position, p.name`, args...)
@@ -115,7 +117,7 @@ func (d *DB) creditsFor(ctx context.Context, itemIDs []int64) (map[int64][]Credi
 			credit Credit
 			role   string
 		)
-		if err := rows.Scan(&itemID, &credit.Name, &role, &credit.Part,
+		if err := rows.Scan(&itemID, &credit.ID, &credit.Name, &role, &credit.Part,
 			&credit.Position, &credit.Thumb); err != nil {
 			return nil, fmt.Errorf("scan credit: %w", err)
 		}
@@ -371,4 +373,62 @@ func peopleClause(filter CreditFilter, names []string) (string, []any) {
 	            WHERE ip.item_id = items.id
 	              AND ip.role IN (` + questionMarks(len(filter.Roles)) + `)
 	              AND p.name IN (` + questionMarks(len(names)) + `))`, args
+}
+
+// PersonName reads one person's name, and reports [ErrNotFound] when no such
+// row exists — which is how a handler tells a person who has gone from a key
+// that was never a person at all.
+func (d *DB) PersonName(ctx context.Context, personID int64) (string, error) {
+	var name string
+	err := d.sql.QueryRowContext(ctx, `SELECT name FROM people WHERE id = ?`, personID).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("read person: %w", err)
+	}
+	return name, nil
+}
+
+// PersonItems lists what one person is credited in as an actor, newest first
+// unless the client asks for another order: their filmography, which is what a
+// client opens from a name in a cast list.
+//
+// Top-level rows only, as Plex's own answer is: a film and a series, not the
+// episodes inside the series. A guest credit recorded against one episode is
+// therefore not a row here — the episode is not a thing a filmography grid
+// lists — and the series it belongs to appears only if the person is credited
+// against the series as well.
+//
+// Scoped by [DB.only], so a person's work in a library this handle cannot see,
+// or above its age ceiling, is not listed and not counted.
+func (d *DB) PersonItems(ctx context.Context, personID int64, page Page) ([]domain.Item, int, error) {
+	only, scope := d.only("section_id")
+	// A subquery rather than a join: every column in itemColumns and in the
+	// sort is an items column, and joining would make each of them ambiguous.
+	where := ` WHERE id IN (SELECT item_id FROM item_people WHERE person_id = ? AND role = ?)
+	             AND parent_id IS NULL` + only
+	args := append([]any{personID, string(domain.CreditActor)}, scope...)
+
+	var total int
+	if err := d.sql.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM items`+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count person items: %w", err)
+	}
+
+	offset, limit := page.Window(500)
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT `+itemColumns+` FROM items`+where+`
+		 ORDER BY `+orderBy(page.Sort, page.Desc)+` LIMIT ? OFFSET ?`,
+		append(append([]any{}, args...), limit, offset)...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list person items: %w", err)
+	}
+	defer rows.Close()
+
+	items, err := d.collect(ctx, rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
 }
