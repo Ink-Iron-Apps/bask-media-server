@@ -659,6 +659,11 @@ type Subtitle struct {
 	// Hearing marks a track written for viewers who cannot hear the audio —
 	// SDH — which carries sound effects and speaker names as well as speech.
 	Hearing bool
+
+	// Selected marks the one the account asking has chosen for this file. It
+	// belongs to the account rather than to the subtitle, so it is only set
+	// where a request is being answered.
+	Selected bool
 }
 
 // TextSubtitle reports whether a codec is text, and so can be converted and

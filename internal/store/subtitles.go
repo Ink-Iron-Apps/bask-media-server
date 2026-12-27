@@ -136,3 +136,57 @@ func (d *DB) Subtitle(ctx context.Context, id int64) (*domain.Subtitle, error) {
 	}
 	return &sub, nil
 }
+
+// ChooseSubtitle records which subtitle an account wants with a file. Nil is
+// none, which is remembered as an answer rather than as never having asked.
+func (d *DB) ChooseSubtitle(ctx context.Context, userID, partID int64, sub *domain.Subtitle) error {
+	chosen := domain.Subtitle{StreamIndex: -1}
+	if sub != nil {
+		chosen = *sub
+	}
+	if _, err := d.sql.ExecContext(ctx,
+		`INSERT INTO subtitle_choices (user_id, part_id, off, external, stream_index, path)
+		 VALUES (?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(user_id, part_id) DO UPDATE SET
+		   off = excluded.off,
+		   external = excluded.external,
+		   stream_index = excluded.stream_index,
+		   path = excluded.path`,
+		userID, partID, sub == nil, chosen.External, chosen.StreamIndex, chosen.Path); err != nil {
+		return fmt.Errorf("choose subtitle: %w", err)
+	}
+	return nil
+}
+
+// ChosenSubtitles is the subtitle an account has chosen for each file of a set
+// of items, as the ids those subtitles have now. A choice whose subtitle is
+// gone is left out.
+func (d *DB) ChosenSubtitles(ctx context.Context, userID int64, itemIDs []int64) (map[int64]bool, error) {
+	if len(itemIDs) == 0 {
+		return nil, nil
+	}
+	clause, args := inClause(itemIDs)
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT subtitles.id
+		   FROM subtitles JOIN subtitle_choices AS choice
+		     ON choice.part_id = subtitles.part_id
+		    AND choice.external = subtitles.external
+		    AND choice.stream_index = subtitles.stream_index
+		    AND choice.path = subtitles.path
+		  WHERE choice.user_id = ? AND choice.off = 0
+		    AND subtitles.item_id IN (`+clause+`)`, append([]any{userID}, args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("read subtitle choices: %w", err)
+	}
+	defer rows.Close()
+
+	out := make(map[int64]bool)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan subtitle choice: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}

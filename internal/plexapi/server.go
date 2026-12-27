@@ -133,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 	authed("GET /library/metadata/{key}/subtitles", s.searchSubtitles)
 	authed("PUT /library/metadata/{key}/subtitles", s.fetchSubtitle)
 	authed("GET /library/parts/{id}", s.streamPart)
+	authed("PUT /library/parts/{id}", s.selectStreams)
 	// Sidecar subtitles, which a client fetches by the key on the stream. The
 	// extension is part of the name a Plex client builds, and it is also how
 	// it says which format it wants.
@@ -455,22 +456,50 @@ func (s *Server) sectionAll(w http.ResponseWriter, r *http.Request) {
 	write(w, r, out)
 }
 
+// maxMetadataKeys bounds one request for several items. A client pages through
+// a library fifty or a hundred at a time.
+const maxMetadataKeys = 200
+
+// metadata answers for one item, or for several named with commas between
+// them, which is how a client reads the streams of a whole page at once. Of
+// several, the ones that are gone are left out; only when nothing is left is
+// that an error.
 func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("key"), 10, 64)
-	if err != nil {
-		http.Error(w, "bad key", http.StatusBadRequest)
+	keys := strings.Split(r.PathValue("key"), ",")
+	if len(keys) > maxMetadataKeys {
+		http.Error(w, "too many keys", http.StatusBadRequest)
 		return
 	}
-	item, err := s.db(r.Context()).Item(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
+	items := make([]domain.Item, 0, len(keys))
+	for _, key := range keys {
+		id, err := strconv.ParseInt(key, 10, 64)
+		if err != nil {
+			http.Error(w, "bad key", http.StatusBadRequest)
+			return
+		}
+		item, err := s.db(r.Context()).Item(r.Context(), id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			s.fail(w, "read item", err)
+			return
+		}
+		items = append(items, *item)
+	}
+	if len(items) == 0 {
 		http.Error(w, "no such item", http.StatusNotFound)
 		return
 	}
-	if err != nil {
-		s.fail(w, "read item", err)
-		return
+	// A page comes from one library, and an item that does not is rendered
+	// without the library's name rather than under the wrong one.
+	sectionID := items[0].SectionID
+	for _, item := range items {
+		if item.SectionID != sectionID {
+			sectionID = 0
+		}
 	}
-	section, err := s.db(r.Context()).Section(r.Context(), item.SectionID)
+	section, err := s.db(r.Context()).Section(r.Context(), sectionID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.fail(w, "read section", err)
 		return
@@ -484,7 +513,7 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 	if section != nil {
 		out.LibrarySectionID, out.LibrarySectionTitle = section.ID, section.Title
 	}
-	s.appendItems(r.Context(), &out, section, []domain.Item{*item}, allExtras)
+	s.appendItems(r.Context(), &out, section, items, allExtras)
 	write(w, r, out)
 }
 
@@ -728,6 +757,57 @@ func (s *Server) streamPart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// selectStreams remembers which subtitle this account wants with a file, so
+// that it is the one selected the next time, on whichever device that is.
+//
+// Zero is Plex's way of saying none. An audio choice is refused rather than
+// accepted and forgotten: this server does not list audio streams yet, so a
+// client that sends one is holding a number from somewhere else.
+func (s *Server) selectStreams(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad part", http.StatusBadRequest)
+		return
+	}
+	q := r.URL.Query()
+	if q.Has("audioStreamID") {
+		http.Error(w, "this server does not remember audio streams", http.StatusNotImplemented)
+		return
+	}
+	streamID, err := strconv.ParseInt(q.Get("subtitleStreamID"), 10, 64)
+	if err != nil || streamID < 0 {
+		http.Error(w, "which subtitle", http.StatusBadRequest)
+		return
+	}
+	part, err := s.db(r.Context()).Part(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "no such part", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		s.fail(w, "read part", err)
+		return
+	}
+
+	var chosen *domain.Subtitle
+	if streamID != 0 {
+		chosen, err = s.db(r.Context()).Subtitle(r.Context(), streamID)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && chosen.PartID != part.ID) {
+			http.Error(w, "that file has no such subtitle", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			s.fail(w, "read subtitle", err)
+			return
+		}
+	}
+	if err := s.db(r.Context()).ChooseSubtitle(r.Context(), userFrom(r.Context()).ID, part.ID, chosen); err != nil {
+		s.fail(w, "choose subtitle", err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
 func (s *Server) thumb(w http.ResponseWriter, r *http.Request) { s.serveImage(w, r, false) }
 func (s *Server) art(w http.ResponseWriter, r *http.Request)   { s.serveImage(w, r, true) }
 
@@ -922,6 +1002,17 @@ func (s *Server) appendItems(ctx context.Context, out *container, section *domai
 			subtitlesByItem = subs
 		} else {
 			s.logger().Warn("could not read subtitles", "error", err)
+		}
+		if user != nil {
+			chosen, err := s.db(ctx).ChosenSubtitles(ctx, user.ID, ids)
+			if err != nil {
+				s.logger().Warn("could not read subtitle choices", "error", err)
+			}
+			for _, subs := range subtitlesByItem {
+				for i := range subs {
+					subs[i].Selected = chosen[subs[i].ID]
+				}
+			}
 		}
 	}
 
@@ -1346,6 +1437,7 @@ func subtitleStreams(subs []domain.Subtitle, partID int64) []stream {
 			Title:           sub.Title,
 			DisplayTitle:    subtitleTitle(sub, language),
 			ExtendedTitle:   subtitleTitle(sub, language),
+			Selected:        sub.Selected,
 			Default:         sub.Default,
 			Forced:          sub.Forced,
 			HearingImpaired: sub.Hearing,

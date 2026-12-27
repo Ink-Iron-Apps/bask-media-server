@@ -112,6 +112,11 @@ func (s *Server) fetchSubtitle(w http.ResponseWriter, r *http.Request) {
 
 	s.logger().Info("fetched a subtitle for a client",
 		"item", item.ID, "language", saved.Language, "forced", saved.Forced)
+	// Somebody who goes looking for a subtitle wants that one, which is what
+	// Plex assumes too.
+	if err := s.db(r.Context()).ChooseSubtitle(r.Context(), userFrom(r.Context()).ID, part.ID, saved); err != nil {
+		s.logger().Warn("could not select the fetched subtitle", "error", err)
+	}
 	// The client reads the new track off the item's metadata, which is where
 	// it was going to look anyway: one container, no body worth parsing.
 	write(w, r, container{Identifier: "com.plexapp.plugins.library", Size: 1})

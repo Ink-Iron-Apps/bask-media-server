@@ -762,6 +762,21 @@ var migrations = []string{
 	// Cheap despite the name of the pass it reopens: fingerprints are cached
 	// per file, so the work is the matching and not another decode.
 	`UPDATE items SET markers_at = 0 WHERE kind = 'season'`,
+
+	// Which subtitle an account wants with a file, off being an answer too.
+	//
+	// By what the subtitle is rather than by its row: a scan rewrites a
+	// file's subtitles wholesale, so the rows are renumbered every time and a
+	// choice held by number would quietly come to mean another language.
+	`CREATE TABLE subtitle_choices (
+		user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		part_id      INTEGER NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+		off          INTEGER NOT NULL DEFAULT 0,
+		external     INTEGER NOT NULL DEFAULT 0,
+		stream_index INTEGER NOT NULL DEFAULT -1,
+		path         TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (user_id, part_id)
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

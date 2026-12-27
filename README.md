@@ -354,6 +354,10 @@ PGS and VobSub are pictures of words rather than text: they are listed, marked
 as pictures, and left to a player that can draw them, which is what a direct
 play in Bask does.
 
+Which one a person picks is remembered per account and per file, off included,
+so it is the one selected on the next device they use. It is held by what the
+subtitle is rather than by its number, because a scan renumbers them.
+
 ## Music
 
 A music library is scanned the other way round from a film one. A film says
