@@ -15,6 +15,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/cloud"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 	"github.com/inknironapps/bask-media-server/internal/nowplaying"
+	"github.com/inknironapps/bask-media-server/internal/playback"
 	"github.com/inknironapps/bask-media-server/internal/scan"
 	"github.com/inknironapps/bask-media-server/internal/serve"
 	"github.com/inknironapps/bask-media-server/internal/store"
@@ -55,6 +56,12 @@ type Server struct {
 	// means this server does not offer that, which is also what no key
 	// looks like.
 	Fetcher *subtitles.Fetcher
+
+	// Prober and Transcoder are what convert a film for a client that cannot
+	// play it, or not over the link it has. Without both, every film is sent
+	// as the file it is.
+	Prober     Prober
+	Transcoder Transcoder
 
 	// Cloud verifies what the Bask account service signs, for the clients
 	// that arrive with an assertion rather than a token this server issued.
@@ -139,6 +146,7 @@ func (s *Server) Handler() http.Handler {
 	// Plex's own arrangement and the one Bask already speaks.
 	authed("GET /library/metadata/{key}/subtitles", s.searchSubtitles)
 	authed("PUT /library/metadata/{key}/subtitles", s.fetchSubtitle)
+	s.transcodeRoutes(mux, authed)
 	authed("GET /library/parts/{id}", s.streamPart)
 	authed("PUT /library/parts/{id}", s.selectStreams)
 	// Sidecar subtitles, which a client fetches by the key on the stream. The
@@ -314,6 +322,7 @@ func wantsHTML(r *http.Request) bool {
 }
 
 func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
+	converts := s.converts()
 	write(w, r, container{
 		Size:              0,
 		MachineIdentifier: s.MachineID,
@@ -321,7 +330,8 @@ func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
 		FriendlyName:      s.friendlyName(r.Context()),
 		// Whether this server belongs to a Bask account. Reported here and
 		// not on /identity, which anybody can read.
-		Claimed: s.claimed(r.Context()),
+		Claimed:         s.claimed(r.Context()),
+		TranscoderVideo: &converts,
 	})
 }
 
@@ -657,6 +667,7 @@ func (s *Server) timeline(w http.ResponseWriter, r *http.Request) {
 	key := streamKey(r, id)
 	switch {
 	case q.Get("state") == "stopped":
+		s.stopConverting(key)
 		s.forget(key)
 	default:
 		s.report(r, nowplaying.Stream{
@@ -750,7 +761,7 @@ func (s *Server) streamPart(w http.ResponseWriter, r *http.Request) {
 	// Reported from here as well as from the timeline, so a client appears on
 	// the page as soon as it starts reading rather than when it first says
 	// where it has got to.
-	s.report(r, nowplaying.Stream{Key: key, ItemID: p.ItemID})
+	s.report(r, nowplaying.Stream{Key: key, ItemID: p.ItemID, Mode: string(playback.ModeDirect)})
 
 	if err := serve.File(w, r, p.Path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

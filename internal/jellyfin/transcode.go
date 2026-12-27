@@ -415,7 +415,7 @@ func (s *Server) transcodeVariant(w http.ResponseWriter, r *http.Request) {
 	if value := tokenFrom(r); value != "" {
 		token = "?api_key=" + url.QueryEscape(value)
 	}
-	playlist(w, rewritePlaylist(body, base, token))
+	playlist(w, transcode.Rewrite(body, base, token))
 }
 
 // sessionFor finds or starts the conversion this request is asking for.
@@ -582,7 +582,7 @@ func (s *Server) transcodeSegment(w http.ResponseWriter, r *http.Request) {
 		}
 		// Already under the directory the segments are served from, so only
 		// the token has to be added.
-		playlist(w, rewritePlaylist(body, "", token))
+		playlist(w, transcode.Rewrite(body, "", token))
 		return
 	}
 
@@ -591,7 +591,7 @@ func (s *Server) transcodeSegment(w http.ResponseWriter, r *http.Request) {
 		s.transcodeError(w, "segment "+name, err)
 		return
 	}
-	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Content-Type", transcode.ContentType(name))
 	// A segment's name identifies its content for as long as the session
 	// lives, and the session is thrown away when playback stops.
 	w.Header().Set("Cache-Control", "private, max-age=3600")
@@ -641,31 +641,6 @@ func playlist(w http.ResponseWriter, body []byte) {
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(body)
-}
-
-// rewritePlaylist points a playlist's URIs at where this server serves them,
-// carrying the client's token.
-//
-// ffmpeg writes bare file names, which a player resolves against the playlist
-// URL — and the playlist URL is a path this server answers with a playlist,
-// not a directory of segments, and resolving drops the query string that
-// carried the token. So each URI is written out in full instead.
-func rewritePlaylist(body []byte, base, query string) []byte {
-	lines := strings.Split(string(body), "\n")
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		switch {
-		case trimmed == "":
-		case strings.HasPrefix(trimmed, "#EXT-X-MAP:"):
-			// #EXT-X-MAP:URI="init.mp4" — the initialisation segment, which
-			// is a URI inside an attribute rather than a line of its own.
-			lines[i] = rewriteAttribute(trimmed, base, query)
-		case strings.HasPrefix(trimmed, "#"):
-		default:
-			lines[i] = base + trimmed + query
-		}
-	}
-	return []byte(strings.Join(lines, "\n"))
 }
 
 // trimPlaylist drops the segments before where this stream starts.
@@ -745,20 +720,6 @@ func segmentIndex(name string) (int, bool) {
 		return 0, false
 	}
 	return index, true
-}
-
-func rewriteAttribute(line, base, query string) string {
-	const marker = `URI="`
-	start := strings.Index(line, marker)
-	if start < 0 {
-		return line
-	}
-	rest := line[start+len(marker):]
-	end := strings.Index(rest, `"`)
-	if end < 0 {
-		return line
-	}
-	return line[:start+len(marker)] + base + rest[:end] + query + rest[end:]
 }
 
 // burnFrom is the subtitle this request asks to have drawn into the picture,

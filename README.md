@@ -491,8 +491,10 @@ How that is decided:
   that opens Matroska, and is converted only where one does not. A Jellyfin
   client sends a device profile — its containers, its codecs, and a ceiling
   on the bit rate — to `/Items/{id}/PlaybackInfo`, and is answered with the
-  file or with a stream. A client that says nothing — which is every
-  Plex-protocol client today — is taken at its word and gets the file.
+  file or with a stream. A client that says nothing is taken at its word and
+  gets the file. A Plex-protocol client asks for a conversion outright, through
+  the same `decision` and `start` requests Plex answers: a quality, a subtitle
+  drawn into the picture, or the plain H.264 and stereo a Chromecast wants.
 - **A bit rate ceiling is a request too.** A quality preset is how most
   clients ask for a conversion: nothing is wrong with the codecs, the link is
   just smaller than the file. The picture comes down to the size that ceiling

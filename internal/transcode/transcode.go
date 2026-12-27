@@ -279,7 +279,6 @@ func (m *Manager) Stop(id string) {
 	}
 }
 
-// Sessions reports how many are running, for the status page.
 // StopKey ends the session started for this key, if there is one.
 //
 // A client that says it has stopped names what it was playing rather than the
@@ -304,23 +303,42 @@ func (m *Manager) StopKey(key string) {
 // playing: a Jellyfin client reports its play session id, while the key also
 // carries which file and which burned-in subtitle it was — so the thing it
 // can name is a prefix of the thing that has to be stopped.
-func (m *Manager) StopPrefix(prefix string) {
-	if prefix == "" {
-		return
-	}
-	m.mu.Lock()
-	var ids []string
-	for key, session := range m.byKey {
-		if strings.HasPrefix(key, prefix) {
-			ids = append(ids, session.ID)
+func (m *Manager) StopPrefix(prefix string) { m.StopOthers(prefix, "") }
+
+// StopOthers does the same but spares one: a client that changed its mind
+// about quality or sound wants the new session, not the old one beside it.
+func (m *Manager) StopOthers(prefix, keep string) {
+	for _, session := range m.withPrefix(prefix) {
+		if session.req.Key != keep {
+			m.Stop(session.ID)
 		}
-	}
-	m.mu.Unlock()
-	for _, id := range ids {
-		m.Stop(id)
 	}
 }
 
+// TouchPrefix says somebody is still there, for a client that is paused and
+// asks for nothing else meanwhile.
+func (m *Manager) TouchPrefix(prefix string) {
+	for _, session := range m.withPrefix(prefix) {
+		session.Touch()
+	}
+}
+
+func (m *Manager) withPrefix(prefix string) []*Session {
+	if prefix == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var found []*Session
+	for key, session := range m.byKey {
+		if strings.HasPrefix(key, prefix) {
+			found = append(found, session)
+		}
+	}
+	return found
+}
+
+// Sessions reports how many are running, for the status page.
 func (m *Manager) Sessions() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

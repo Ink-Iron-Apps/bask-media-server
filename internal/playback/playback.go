@@ -114,6 +114,15 @@ type Plan struct {
 	// VideoBitRate is the ceiling for a re-encode, in bits per second.
 	VideoBitRate int64
 
+	// AudioStream is which stream of the file to take the sound from, by the
+	// number the container gives it. Zero takes the first there is, which is
+	// also what that number would mean in the rare file that begins with it.
+	AudioStream int
+
+	// TransportStream asks for the segments as MPEG-TS rather than fragmented
+	// MP4, for the televisions that only take the older of the two.
+	TransportStream bool
+
 	// Causes are what made this more than a direct play, in the order they
 	// were found.
 	Causes []Cause

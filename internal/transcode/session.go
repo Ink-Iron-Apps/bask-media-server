@@ -41,6 +41,9 @@ type Session struct {
 // Mode is what this session is doing to the file, for a status page.
 func (s *Session) Mode() string { return string(s.req.Plan.Mode) }
 
+// Key is the name this session was started under.
+func (s *Session) Key() string { return s.req.Key }
+
 // Touch records that somebody is still watching. Without this the watchdog
 // would kill a session during a long pause, and with nothing else to go on it
 // is the only evidence there is that the client is still there.
@@ -97,17 +100,23 @@ func (s *Session) computedPlaylist() []byte {
 	remainder := s.req.Duration - time.Duration(count)*s.segment
 
 	var b strings.Builder
-	b.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n")
+	version := 7
+	if s.req.Plan.TransportStream {
+		version = 6
+	}
+	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:%d\n", version)
 	b.WriteString("#EXT-X-PLAYLIST-TYPE:VOD\n")
 	b.WriteString("#EXT-X-INDEPENDENT-SEGMENTS\n")
 	fmt.Fprintf(&b, "#EXT-X-TARGETDURATION:%d\n", int(seconds+0.999))
 	b.WriteString("#EXT-X-MEDIA-SEQUENCE:0\n")
-	fmt.Fprintf(&b, "#EXT-X-MAP:URI=\"%s\"\n", initName)
+	if !s.req.Plan.TransportStream {
+		fmt.Fprintf(&b, "#EXT-X-MAP:URI=\"%s\"\n", initName)
+	}
 	for i := range count {
-		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%s\n", seconds, segmentName(i))
+		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%s\n", seconds, s.segmentName(i))
 	}
 	if remainder > time.Second/2 {
-		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%s\n", remainder.Seconds(), segmentName(count))
+		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%s\n", remainder.Seconds(), s.segmentName(count))
 	}
 	b.WriteString("#EXT-X-ENDLIST\n")
 	return []byte(b.String())
@@ -148,7 +157,7 @@ func (s *Session) Segment(ctx context.Context, name string) (string, error) {
 // wait nobody sits through. Restarting ffmpeg at the seek point costs a
 // process and a second.
 func (s *Session) cover(index int) error {
-	if s.has(segmentName(index)) {
+	if s.has(s.segmentName(index)) {
 		return nil
 	}
 	s.mu.Lock()
@@ -239,14 +248,18 @@ func (s *Session) args(index int) []string {
 	args = append(args, "-i", s.req.Path, "-copyts", "-muxpreload", "0", "-muxdelay", "0")
 
 	plan := s.req.Plan
+	sound := "0:a:0?"
+	if plan.AudioStream > 0 {
+		sound = fmt.Sprintf("0:%d?", plan.AudioStream)
+	}
 	// A bitmap subtitle is composited rather than rendered, which needs the
 	// subtitle stream inside the filtergraph and therefore a named output to
 	// map. Everything else maps the first video and audio streams straight
 	// through.
 	if plan.Burning() && plan.Burn.Picture {
-		args = append(args, "-filter_complex", s.overlay(plan.Height), "-map", "[vout]", "-map", "0:a:0?", "-sn", "-dn")
+		args = append(args, "-filter_complex", s.overlay(plan.Height), "-map", "[vout]", "-map", sound, "-sn", "-dn")
 	} else {
-		args = append(args, "-map", "0:v:0?", "-map", "0:a:0?", "-sn", "-dn")
+		args = append(args, "-map", "0:v:0?", "-map", sound, "-sn", "-dn")
 	}
 
 	if plan.VideoCodec == "copy" {
@@ -257,7 +270,11 @@ func (s *Session) args(index int) []string {
 	if plan.AudioCodec == "copy" {
 		args = append(args, "-c:a", "copy")
 	} else {
-		args = append(args, "-c:a", "aac", "-b:a", "160k")
+		rate := "160k"
+		if plan.Channels > 2 {
+			rate = "384k"
+		}
+		args = append(args, "-c:a", "aac", "-b:a", rate)
 		if plan.Channels > 0 {
 			args = append(args, "-ac", strconv.Itoa(plan.Channels))
 		}
@@ -268,10 +285,14 @@ func (s *Session) args(index int) []string {
 		"-hls_time", fmt.Sprintf("%g", seconds),
 		"-hls_playlist_type", "event",
 		"-hls_list_size", "0",
-		"-hls_flags", "independent_segments+temp_file",
-		"-hls_segment_type", "fmp4",
-		"-hls_fmp4_init_filename", initName,
-		"-hls_segment_filename", filepath.Join(s.dir, "seg%05d.m4s"),
+		"-hls_flags", "independent_segments+temp_file")
+	if plan.TransportStream {
+		args = append(args, "-hls_segment_type", "mpegts")
+	} else {
+		args = append(args, "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", initName)
+	}
+	args = append(args,
+		"-hls_segment_filename", filepath.Join(s.dir, "seg%05d"+s.extension()),
 		"-start_number", strconv.Itoa(index),
 		filepath.Join(s.dir, ffmpegPlaylistName))
 	return args
@@ -343,13 +364,37 @@ func (s *Session) close() {
 	_ = os.RemoveAll(s.dir)
 }
 
-func segmentName(index int) string { return fmt.Sprintf("seg%05d.m4s", index) }
+const (
+	fragmentExt  = ".m4s"
+	transportExt = ".ts"
+)
+
+func (s *Session) extension() string {
+	if s.req.Plan.TransportStream {
+		return transportExt
+	}
+	return fragmentExt
+}
+
+func (s *Session) segmentName(index int) string {
+	return fmt.Sprintf("seg%05d%s", index, s.extension())
+}
+
+// ContentType is what a segment of this name is served as.
+func ContentType(name string) string {
+	if strings.HasSuffix(name, transportExt) {
+		return "video/mp2t"
+	}
+	return "video/mp4"
+}
 
 func segmentIndex(name string) (int, bool) {
-	if !strings.HasPrefix(name, "seg") || !strings.HasSuffix(name, ".m4s") {
+	digits, segment := strings.CutPrefix(name, "seg")
+	ext := filepath.Ext(name)
+	if !segment || ext != fragmentExt && ext != transportExt {
 		return 0, false
 	}
-	index, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(name, "seg"), ".m4s"))
+	index, err := strconv.Atoi(strings.TrimSuffix(digits, ext))
 	if err != nil || index < 0 {
 		return 0, false
 	}

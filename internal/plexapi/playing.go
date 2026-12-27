@@ -32,7 +32,7 @@ const plexTerminationStopped = 2006
 // request is the only thing a direct play consists of. The client identifier
 // is on every request a Plex client makes.
 func streamKey(r *http.Request, itemID int64) string {
-	device := strings.TrimSpace(r.Header.Get("X-Plex-Client-Identifier"))
+	device := clientFrom(r)
 	if device == "" {
 		device = deviceFrom(r)
 	}
@@ -47,6 +47,15 @@ func streamKey(r *http.Request, itemID int64) string {
 	return "plex|" + device + "|" + strconv.FormatInt(itemID, 10)
 }
 
+// clientFrom is the identifier a client gives itself. A player opening a
+// stream by its address can only carry it there.
+func clientFrom(r *http.Request) string {
+	if id := strings.TrimSpace(r.Header.Get("X-Plex-Client-Identifier")); id != "" {
+		return id
+	}
+	return strings.TrimSpace(r.URL.Query().Get("X-Plex-Client-Identifier"))
+}
+
 // report tells the register about this stream.
 func (s *Server) report(r *http.Request, in nowplaying.Stream) {
 	if s.Playing == nil || in.Key == "" {
@@ -59,10 +68,8 @@ func (s *Server) report(r *http.Request, in nowplaying.Stream) {
 	in.Client = strings.TrimSpace(r.Header.Get("X-Plex-Product"))
 	in.Device = deviceFrom(r)
 	in.Address = addressOf(r)
-	// Every stream on this surface is the file itself: there is no
-	// transcoding endpoint here, and a Plex client that cannot play
-	// something plays nothing rather than asking this server to convert it.
-	if in.Mode == "" {
+	// A stream is the file itself unless whoever reports it says otherwise.
+	if in.Mode == "" && s.converting(in.Key) == "" {
 		in.Mode = string(playback.ModeDirect)
 	}
 	s.Playing.Report(in)
@@ -106,8 +113,8 @@ func addressOf(r *http.Request) string {
 // tooManyStreams reports whether this account is already playing as much as
 // it is allowed, and answers the client if so.
 //
-// A refusal rather than a smaller stream, because this surface has no
-// conversion to offer: a Plex client is handed the file or nothing.
+// A refusal rather than a smaller stream: the limit is on how many, and a
+// smaller one is still one more.
 func (s *Server) tooManyStreams(w http.ResponseWriter, r *http.Request, key string) bool {
 	cred := credFrom(r.Context())
 	if cred == nil || cred.MaxStreams <= 0 || s.Playing == nil {

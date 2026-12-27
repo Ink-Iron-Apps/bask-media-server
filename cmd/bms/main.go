@@ -463,6 +463,13 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 		Artwork: images, Subtitles: converter, Playing: playing, Fetcher: fetcher,
 		Cloud: accounts,
 	}
+	// Assigned only when there is one: a nil in an interface is not nil.
+	if transcoder != nil {
+		api.Transcoder = transcoder
+	}
+	if prober != nil {
+		api.Prober = prober
+	}
 
 	// Where a browser that asks for the root is sent. The watching interface
 	// when there is one, because that is what most people opening the

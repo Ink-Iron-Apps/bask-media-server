@@ -54,6 +54,17 @@ type container struct {
 	TerminationCode int    `xml:"terminationCode,attr,omitempty" json:"terminationCode,omitempty"`
 	TerminationText string `xml:"terminationText,attr,omitempty" json:"terminationText,omitempty"`
 
+	// TranscoderVideo is whether this server can convert a film. A client
+	// that is not told assumes that it can, so "no" is said out loud.
+	TranscoderVideo *bool `xml:"transcoderVideo,attr,omitempty" json:"transcoderVideo,omitempty"`
+
+	// The verdict on a conversion a client proposed: 1000 is "play the file",
+	// 1001 "it will be converted", 2000 and up a refusal. See transcode.go.
+	GeneralDecisionCode   int    `xml:"generalDecisionCode,attr,omitempty" json:"generalDecisionCode,omitempty"`
+	GeneralDecisionText   string `xml:"generalDecisionText,attr,omitempty" json:"generalDecisionText,omitempty"`
+	TranscodeDecisionCode int    `xml:"transcodeDecisionCode,attr,omitempty" json:"transcodeDecisionCode,omitempty"`
+	TranscodeDecisionText string `xml:"transcodeDecisionText,attr,omitempty" json:"transcodeDecisionText,omitempty"`
+
 	// Stream is only ever a list of subtitles on offer from a provider, which
 	// is the one answer on this surface whose rows are streams rather than
 	// items: see [Server.searchSubtitles].
@@ -266,6 +277,10 @@ type media struct {
 	AudioChannels int    `xml:"audioChannels,attr,omitempty" json:"audioChannels,omitempty"`
 	Bitrate       int    `xml:"bitrate,attr,omitempty" json:"bitrate,omitempty"`
 
+	// Protocol and Selected are set on the version a conversion will produce.
+	Protocol string `xml:"protocol,attr,omitempty" json:"protocol,omitempty"`
+	Selected bool   `xml:"selected,attr,omitempty" json:"selected,omitempty"`
+
 	Part []part `xml:"Part" json:"Part"`
 }
 
@@ -276,6 +291,7 @@ type part struct {
 	Size      int64  `xml:"size,attr,omitempty" json:"size,omitempty"`
 	Container string `xml:"container,attr,omitempty" json:"container,omitempty"`
 	Duration  int64  `xml:"duration,attr,omitempty" json:"duration,omitempty"`
+	Decision  string `xml:"decision,attr,omitempty" json:"decision,omitempty"`
 
 	// Stream describes the tracks inside the file, and the sidecars beside
 	// it: the picture, the sound to choose between, and the subtitles.
