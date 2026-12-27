@@ -25,6 +25,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/detect"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 	"github.com/inknironapps/bask-media-server/internal/enrich"
+	"github.com/inknironapps/bask-media-server/internal/fromplex"
 	"github.com/inknironapps/bask-media-server/internal/metadata"
 	"github.com/inknironapps/bask-media-server/internal/metadata/tmdb"
 	"github.com/inknironapps/bask-media-server/internal/scan"
@@ -68,6 +69,8 @@ const (
 	KindMarkers Kind = "markers"
 	// KindBackup writes a complete copy of the database beside it.
 	KindBackup Kind = "backup"
+	// KindImport brings over what a Plex server knows about a household.
+	KindImport Kind = "import"
 )
 
 // State is where a job got to.
@@ -188,7 +191,30 @@ func (r *Runner) Start(ctx context.Context, kind Kind, sectionID int64) (Job, er
 	if err != nil {
 		return Job{}, err
 	}
+	return r.launch(ctx, kind, target, work)
+}
 
+// StartImport begins bringing a Plex server's watch history and lists over.
+//
+// Apart from Start because it needs to be told things: which server, and
+// whose account here it is for. The token lives as long as the job does and
+// is written nowhere.
+func (r *Runner) StartImport(ctx context.Context, opts fromplex.Options) (Job, error) {
+	if err := fromplex.Check(opts); err != nil {
+		return Job{}, fmt.Errorf("%w: %s", ErrUnavailable, err)
+	}
+	opts.DB = r.DB
+	return r.launch(ctx, KindImport, opts.User.Username, func(ctx context.Context, rep report) error {
+		result, err := fromplex.Run(ctx, opts, fromplex.Report(rep))
+		if err != nil {
+			return err
+		}
+		rep(result.String(), 1, 1)
+		return nil
+	})
+}
+
+func (r *Runner) launch(ctx context.Context, kind Kind, target string, work func(context.Context, report) error) (Job, error) {
 	r.mu.Lock()
 	for _, e := range r.entries {
 		if e.job.Kind == kind && e.job.Running() {

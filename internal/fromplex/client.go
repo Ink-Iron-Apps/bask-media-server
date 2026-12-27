@@ -1,0 +1,167 @@
+package fromplex
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// pageSize is how many rows are asked for at once. A Plex server answers a
+// thousand in about a second and gets disproportionately slower above that.
+const pageSize = 1000
+
+// maxBody bounds one answer, so an address that is not a Plex server cannot
+// fill this one's memory.
+const maxBody = 64 << 20
+
+// row is any of the things Plex lists. One type because Plex has one: every
+// list is Metadata with whichever attributes apply.
+type row struct {
+	RatingKey        string `json:"ratingKey"`
+	ParentKey        string `json:"parentRatingKey"`
+	GrandparentKey   string `json:"grandparentRatingKey"`
+	Type             string `json:"type"`
+	Title            string `json:"title"`
+	GrandparentTitle string `json:"grandparentTitle"`
+	Summary          string `json:"summary"`
+	Index            *int   `json:"index"`
+	ParentIndex      *int   `json:"parentIndex"`
+
+	ViewCount    int     `json:"viewCount"`
+	ViewOffset   int64   `json:"viewOffset"`
+	LastViewedAt int64   `json:"lastViewedAt"`
+	Duration     int64   `json:"duration"`
+	UserRating   float64 `json:"userRating"`
+
+	ViewedAt  int64 `json:"viewedAt"`
+	AccountID int64 `json:"accountID"`
+
+	// Smart is a boolean on a playlist and the string "1" on a collection.
+	Smart any `json:"smart"`
+
+	Media []struct {
+		Part []struct {
+			File string `json:"file"`
+		} `json:"Part"`
+	} `json:"Media"`
+}
+
+func (r row) smart() bool {
+	switch fmt.Sprint(r.Smart) {
+	case "1", "true":
+		return true
+	}
+	return false
+}
+
+type directory struct {
+	Key   string `json:"key"`
+	Type  string `json:"type"`
+	Title string `json:"title"`
+}
+
+type answer struct {
+	TotalSize *int        `json:"totalSize"`
+	Metadata  []row       `json:"Metadata"`
+	Directory []directory `json:"Directory"`
+}
+
+type client struct {
+	base  string
+	token string
+	http  *http.Client
+}
+
+func newClient(address, token string) (*client, error) {
+	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(address), "/"))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return nil, errors.New("that is not a server address: it should look like http://192.168.1.10:32400")
+	}
+	if strings.TrimSpace(token) == "" {
+		return nil, errors.New("a Plex token is needed")
+	}
+	return &client{
+		base: parsed.String(), token: strings.TrimSpace(token),
+		http: &http.Client{
+			Timeout: 2 * time.Minute,
+			// A redirect would carry the token to wherever it points.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}, nil
+}
+
+func (c *client) get(ctx context.Context, path string, query url.Values) (*answer, error) {
+	target := c.base + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	// In a header and never in the address, which ends up in logs and errors.
+	req.Header.Set("X-Plex-Token", c.token)
+	req.Header.Set("Accept", "application/json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("ask Plex: %w", err)
+	}
+	defer res.Body.Close()
+	switch {
+	case res.StatusCode == http.StatusUnauthorized:
+		return nil, errors.New("Plex did not accept that token")
+	case res.StatusCode != http.StatusOK:
+		return nil, fmt.Errorf("Plex answered %s with %d", path, res.StatusCode)
+	}
+	var body struct {
+		MediaContainer *answer `json:"MediaContainer"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&body); err != nil || body.MediaContainer == nil {
+		return nil, fmt.Errorf("that address did not answer %s like a Plex server", path)
+	}
+	return body.MediaContainer, nil
+}
+
+// each walks a list a page at a time.
+func (c *client) each(ctx context.Context, path string, query url.Values, page func(rows []row, done, total int) error) error {
+	paged := url.Values{}
+	for key, values := range query {
+		paged[key] = values
+	}
+	paged.Set("X-Plex-Container-Size", strconv.Itoa(pageSize))
+	for start := 0; ; {
+		paged.Set("X-Plex-Container-Start", strconv.Itoa(start))
+		got, err := c.get(ctx, path, paged)
+		if err != nil {
+			return err
+		}
+		start += len(got.Metadata)
+		total := start
+		if got.TotalSize != nil {
+			total = *got.TotalSize
+		}
+		if err := page(got.Metadata, start, total); err != nil {
+			return err
+		}
+		if len(got.Metadata) == 0 || start >= total {
+			return nil
+		}
+	}
+}
+
+// all is a whole list at once, for the ones that are short.
+func (c *client) all(ctx context.Context, path string) ([]row, error) {
+	var out []row
+	err := c.each(ctx, path, nil, func(rows []row, _, _ int) error {
+		out = append(out, rows...)
+		return nil
+	})
+	return out, err
+}

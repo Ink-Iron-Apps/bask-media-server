@@ -241,7 +241,9 @@ function jobProgress(job) {
 function jobLine(job, onCancel) {
   const title = job.kind === 'scan' ? 'Scanning ' + (job.target || 'the library')
     : job.kind === 'enrich' ? 'Fetching metadata'
-      : 'Detecting markers';
+      : job.kind === 'backup' ? 'Backing up'
+        : job.kind === 'import' ? 'Importing from Plex for ' + job.target
+          : 'Detecting markers';
   const parts = [
     el('div', { class: 'row' },
       el('strong', { text: title }),
@@ -2085,8 +2087,8 @@ function forgetCard(draw) {
 /* ---------- settings ---------- */
 
 views.settings = async function (main) {
-  const [settings, backups, hooks, account] = await Promise.all([
-    api('GET', '/settings'), api('GET', '/backups'), api('GET', '/webhooks'), api('GET', '/cloud'),
+  const [settings, backups, hooks, account, users] = await Promise.all([
+    api('GET', '/settings'), api('GET', '/backups'), api('GET', '/webhooks'), api('GET', '/cloud'), api('GET', '/users'),
   ]);
   const name = el('input', { id: 'server-name', value: settings.name || '' });
   const key = el('input', { id: 'tmdb-key', type: 'password', placeholder: settings.tmdbKeyStored ? 'stored' : 'not set', spellcheck: 'false' });
@@ -2296,6 +2298,7 @@ views.settings = async function (main) {
       el('p', { class: 'muted', text: 'Both are optional. Without them the library still scans, browses and plays; it has no durations, chapters or detected intros.' })),
     accountServiceCard(account),
     webhookCard(hooks),
+    plexImportCard(users),
     backupCard(backups),
     el('div', { class: 'card' },
       el('h2', { text: 'This sign-in' }),
@@ -2536,6 +2539,43 @@ function webhookCard(data) {
             url.value = ''; token.value = ''; secret.value = '';
             toast('Added. Press Test to see whether it answers.');
             render();
+          } catch (err) { failed(err); }
+        },
+      },
+    })));
+}
+
+// plexImportCard brings over what a Plex server knows and a scan cannot find:
+// what was watched, how far into things somebody is, and the lists they made.
+function plexImportCard(users) {
+  const address = el('input', { id: 'plex-address', placeholder: 'http://127.0.0.1:32400', spellcheck: 'false' });
+  const token = el('input', { id: 'plex-token', type: 'password', spellcheck: 'false', autocomplete: 'off' });
+  const user = el('select', { id: 'plex-user' }, (users || []).map((account) =>
+    el('option', { value: String(account.id), text: account.username })));
+  const mine = (users || []).find((account) => account.self);
+  if (mine) user.value = String(mine.id);
+
+  return el('div', { class: 'card' },
+    el('h2', { text: 'Bring over from Plex' }),
+    el('p', { class: 'muted', text: 'Copies what the owner of a Plex server has watched and when, how far into things '
+      + 'they are, their favourites, and the playlists and collections made by hand. Files are matched by their path, '
+      + 'so scan the same folders here first. Nothing on the Plex server is changed, and running this again adds only what is new.' }),
+    el('label', { for: 'plex-address', text: 'Address of the Plex server' }), address,
+    el('label', { for: 'plex-token', text: 'Plex token' }), token,
+    el('label', { for: 'plex-user', text: 'Account here that it belongs to' }), user,
+    el('p', { class: 'muted', text: 'The token is used for this once and not kept.' }),
+    el('div', { class: 'row' }, el('button', {
+      class: 'primary',
+      text: 'Bring it over',
+      on: {
+        click: async () => {
+          try {
+            await api('POST', '/import/plex', {
+              address: address.value.trim(), token: token.value.trim(), userId: Number(user.value),
+            });
+            token.value = '';
+            toast('Bringing it over.');
+            location.hash = '#/jobs';
           } catch (err) { failed(err); }
         },
       },

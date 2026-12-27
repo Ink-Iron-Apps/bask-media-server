@@ -158,6 +158,8 @@ func (s *Server) Handler() http.Handler {
 	authed("DELETE /admin/api/cloud", s.unlinkCloud)
 	authed("PUT /admin/api/cloud/addresses", s.publishCloudAddresses)
 
+	authed("POST /admin/api/import/plex", s.importPlex)
+
 	authed("GET /admin/api/users", s.listUsers)
 	authed("POST /admin/api/users", s.createUser)
 	authed("PATCH /admin/api/users/{id}", s.updateUser)
