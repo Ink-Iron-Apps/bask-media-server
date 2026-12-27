@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/inknironapps/bask-media-server/internal/domain"
 )
@@ -158,35 +159,106 @@ func (d *DB) ChooseSubtitle(ctx context.Context, userID, partID int64, sub *doma
 	return nil
 }
 
-// ChosenSubtitles is the subtitle an account has chosen for each file of a set
-// of items, as the ids those subtitles have now. A choice whose subtitle is
-// gone is left out.
-func (d *DB) ChosenSubtitles(ctx context.Context, userID int64, itemIDs []int64) (map[int64]bool, error) {
-	if len(itemIDs) == 0 {
-		return nil, nil
+// SelectSubtitles marks, in each file of a set of items, the subtitle that is
+// on for an account: the one it chose, or the best one in the language it
+// reads where it never chose. A file it turned them off for has none.
+//
+// A choice whose subtitle is gone counts as never having chosen.
+func (d *DB) SelectSubtitles(ctx context.Context, userID int64, found map[int64][]domain.Subtitle) error {
+	if len(found) == 0 {
+		return nil
 	}
-	clause, args := inClause(itemIDs)
-	rows, err := d.sql.QueryContext(ctx,
-		`SELECT subtitles.id
-		   FROM subtitles JOIN subtitle_choices AS choice
-		     ON choice.part_id = subtitles.part_id
-		    AND choice.external = subtitles.external
-		    AND choice.stream_index = subtitles.stream_index
-		    AND choice.path = subtitles.path
-		  WHERE choice.user_id = ? AND choice.off = 0
-		    AND subtitles.item_id IN (`+clause+`)`, append([]any{userID}, args...)...)
+	languages, err := d.UserLanguages(ctx, userID)
 	if err != nil {
-		return nil, fmt.Errorf("read subtitle choices: %w", err)
+		return err
+	}
+	ids := make([]int64, 0, len(found))
+	for id := range found {
+		ids = append(ids, id)
+	}
+	clause, args := inClause(ids)
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT choice.part_id, choice.off, choice.external, choice.stream_index, choice.path
+		   FROM subtitle_choices AS choice JOIN parts ON parts.id = choice.part_id
+		  WHERE choice.user_id = ? AND parts.item_id IN (`+clause+`)`, append([]any{userID}, args...)...)
+	if err != nil {
+		return fmt.Errorf("read subtitle choices: %w", err)
 	}
 	defer rows.Close()
 
-	out := make(map[int64]bool)
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan subtitle choice: %w", err)
-		}
-		out[id] = true
+	type choice struct {
+		off bool
+		sub domain.Subtitle
 	}
-	return out, rows.Err()
+	choices := map[int64]choice{}
+	for rows.Next() {
+		var (
+			part int64
+			c    choice
+		)
+		if err := rows.Scan(&part, &c.off, &c.sub.External, &c.sub.StreamIndex, &c.sub.Path); err != nil {
+			return fmt.Errorf("scan subtitle choice: %w", err)
+		}
+		choices[part] = c
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read subtitle choices: %w", err)
+	}
+
+	for _, subs := range found {
+		best, score := map[int64]int{}, map[int64]int{}
+		for i, sub := range subs {
+			c, chose := choices[sub.PartID]
+			rank := 0
+			switch {
+			case chose && c.off:
+			case chose && c.sub.External == sub.External && c.sub.StreamIndex == sub.StreamIndex && c.sub.Path == sub.Path:
+				rank = 1 << 10
+			default:
+				rank = subtitleRank(sub, languages.Subtitles)
+			}
+			if rank > score[sub.PartID] {
+				best[sub.PartID], score[sub.PartID] = i, rank
+			}
+		}
+		for i := range subs {
+			held, any := best[subs[i].PartID]
+			subs[i].Selected = any && held == i
+		}
+	}
+	return nil
+}
+
+// subtitleRank is how good a subtitle is for somebody who reads a language,
+// zero for no use at all.
+//
+// Everything said comes before only what is foreign. One inside the file comes
+// before one beside it, because it was timed against this very film and a file
+// that was fetched may not have been. One that says no language is better than
+// nothing.
+func subtitleRank(sub domain.Subtitle, language string) int {
+	if language == "" || strings.Contains(strings.ToLower(sub.Title), "commentary") {
+		return 0
+	}
+	rank := 1
+	switch sub.Language {
+	case language:
+		rank += 32
+	case "", "und":
+	default:
+		return 0
+	}
+	if !sub.Forced {
+		rank += 16
+	}
+	if sub.Text() {
+		rank += 8
+	}
+	if !sub.External {
+		rank += 4
+	}
+	if !sub.Hearing {
+		rank += 2
+	}
+	return rank
 }

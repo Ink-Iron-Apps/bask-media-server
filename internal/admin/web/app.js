@@ -1660,7 +1660,7 @@ views.users = async function (main) {
       // An invited account holds no token: the account service signs for it
       // on each request, so there is nothing here to list or revoke.
       user.fromCloud ? null : el('button', { text: 'Tokens', on: { click: () => showTokens(user) } }),
-      el('button', { text: 'Limits', on: { click: () => editLimits(user) } }),
+      el('button', { text: 'Settings', on: { click: () => editLimits(user) } }),
       el('button', {
         class: user.active === false ? 'primary' : '',
         text: user.active === false ? 'Allow' : 'Suspend',
@@ -1771,7 +1771,49 @@ function showSecret(token, note) {
 // All of it on the account rather than on the device, because every one of
 // these is about a person: a child is a child on the television and on the
 // tablet.
+// The codes the scanner writes on a track, with what to call them.
+const LANGUAGES = {
+  eng: 'English',
+  spa: 'Spanish',
+  fre: 'French',
+  ger: 'German',
+  ita: 'Italian',
+  por: 'Portuguese',
+  dut: 'Dutch',
+  swe: 'Swedish',
+  nor: 'Norwegian',
+  dan: 'Danish',
+  fin: 'Finnish',
+  pol: 'Polish',
+  rus: 'Russian',
+  jpn: 'Japanese',
+  kor: 'Korean',
+  chi: 'Chinese',
+  ara: 'Arabic',
+  heb: 'Hebrew',
+  hin: 'Hindi',
+  tur: 'Turkish',
+  cze: 'Czech',
+  gre: 'Greek',
+  hun: 'Hungarian',
+  rum: 'Romanian',
+  tha: 'Thai',
+  ukr: 'Ukrainian',
+  vie: 'Vietnamese',
+};
+
+function languagePicker(id, none, value) {
+  const known = value && !LANGUAGES[value] ? { [value]: value.toUpperCase(), ...LANGUAGES } : LANGUAGES;
+  const picker = el('select', { id }, el('option', { value: '', text: none }),
+    ...Object.entries(known).map(([code, name]) => el('option', { value: code, text: name })));
+  picker.value = value || '';
+  return picker;
+}
+
 function editLimits(user) {
+  const reads = languagePicker('reads-' + user.id, 'Off until one is picked', user.subtitleLanguage);
+  const hears = languagePicker('hears-' + user.id, 'Whatever the file starts with', user.audioLanguage);
+
   const ceiling = el('select', { id: 'ceiling-' + user.id },
     el('option', { value: '-1', text: 'No limit' }),
     ...[0, 7, 8, 12, 13, 14, 15, 16, 17, 18].map((age) => el('option', {
@@ -1791,6 +1833,11 @@ function editLimits(user) {
   const pin = el('input', { type: 'password', id: 'pin-' + user.id, placeholder: user.hasPin ? 'set' : 'not set', class: 'short' });
 
   const card = el('div', { class: 'card' },
+    el('h2', { text: 'Languages' }),
+    el('label', { for: 'reads-' + user.id, text: 'Subtitles' }), reads,
+    el('label', { for: 'hears-' + user.id, text: 'Sound' }), hears,
+    el('p', { class: 'muted', text: 'Used for every film and episode until ' + user.username + ' picks something else for it, or turns the subtitles off there. That is remembered for that one file.' }),
+
     el('h2', { text: 'What ' + user.username + ' may watch' }),
     el('label', { for: 'ceiling-' + user.id, text: 'Highest rating' }), ceiling,
     el('div', { class: 'row' }, unrated,
@@ -1815,6 +1862,8 @@ function editLimits(user) {
         on: {
           click: async () => {
             const body = {
+              subtitleLanguage: reads.value,
+              audioLanguage: hears.value,
               ceiling: Number(ceiling.value),
               allowUnrated: unrated.checked,
               maxStreams: Math.max(0, Number(streams.value) || 0),

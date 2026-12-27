@@ -1049,14 +1049,8 @@ func (s *Server) appendItems(ctx context.Context, out *container, section *domai
 			s.logger().Warn("could not read streams", "error", err)
 		}
 		if user != nil {
-			chosen, err := s.db(ctx).ChosenSubtitles(ctx, user.ID, ids)
-			if err != nil {
+			if err := s.db(ctx).SelectSubtitles(ctx, user.ID, subtitlesByItem); err != nil {
 				s.logger().Warn("could not read subtitle choices", "error", err)
-			}
-			for _, subs := range subtitlesByItem {
-				for i := range subs {
-					subs[i].Selected = chosen[subs[i].ID]
-				}
 			}
 		}
 	}

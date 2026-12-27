@@ -296,17 +296,15 @@ func (s *Server) chosenBurn(ctx context.Context, c *conversion) (*playback.BurnI
 	if user == nil {
 		return nil, nil
 	}
-	ids := []int64{c.item.ID}
-	found, err := s.db(ctx).Subtitles(ctx, ids)
+	found, err := s.db(ctx).Subtitles(ctx, []int64{c.item.ID})
 	if err != nil {
 		return nil, err
 	}
-	chosen, err := s.db(ctx).ChosenSubtitles(ctx, user.ID, ids)
-	if err != nil {
+	if err := s.db(ctx).SelectSubtitles(ctx, user.ID, found); err != nil {
 		return nil, err
 	}
 	for _, sub := range found[c.item.ID] {
-		if sub.PartID == c.part.ID && chosen[sub.ID] {
+		if sub.PartID == c.part.ID && sub.Selected {
 			return subtitles.BurnIn(found[c.item.ID], sub), nil
 		}
 	}

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/inknironapps/bask-media-server/internal/store"
 )
 
 // A restriction set in the interface is what a media client then sees, which
@@ -141,4 +143,31 @@ func (h *harness) accountNamed(t *testing.T, name string) int64 {
 	}
 	t.Fatalf("no account called %q", name)
 	return 0
+}
+
+func TestTheLanguagesOfAnAccountAreSetHere(t *testing.T) {
+	h := newHarness(t)
+	h.signIn(h.adminToken)
+	viewer := h.accountNamed(t, "kitchen-tv")
+	path := "/admin/api/users/" + strconv.FormatInt(viewer, 10)
+
+	languages := func() store.Languages {
+		t.Helper()
+		out, err := h.db.UserLanguages(context.Background(), viewer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := languages(); got.Subtitles != "eng" || got.Audio != "" {
+		t.Fatalf("an account starts with %+v", got)
+	}
+	h.call(http.MethodPatch, path, map[string]any{"audioLanguage": "jpn"})
+	h.call(http.MethodPatch, path, map[string]any{"subtitleLanguage": ""})
+	if got := languages(); got.Subtitles != "" || got.Audio != "jpn" {
+		t.Errorf("after setting one and then the other: %+v", got)
+	}
+	if res, _ := h.call(http.MethodPatch, path, map[string]any{"audioLanguage": "Japanese"}); res.StatusCode != http.StatusBadRequest {
+		t.Errorf("a name in place of a code answered %d", res.StatusCode)
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/inknironapps/bask-media-server/internal/domain"
 )
@@ -31,10 +32,15 @@ func replaceStreamsTx(ctx context.Context, tx *sql.Tx, itemID, partID int64, fou
 
 // Streams reads what is inside the files of a set of items, in the order the
 // files hold it, with the sound each account would hear marked: what it chose,
-// or the one the file calls its default, or the first.
+// or the language it prefers, or the one the file calls its default, or the
+// first.
 func (d *DB) Streams(ctx context.Context, userID int64, itemIDs []int64) (map[int64][]domain.Stream, error) {
 	if len(itemIDs) == 0 {
 		return nil, nil
+	}
+	languages, err := d.UserLanguages(ctx, userID)
+	if err != nil {
+		return nil, err
 	}
 	clause, args := inClause(itemIDs)
 	only, scope := d.only("items.section_id")
@@ -67,23 +73,27 @@ func (d *DB) Streams(ctx context.Context, userID int64, itemIDs []int64) (map[in
 		return nil, fmt.Errorf("read streams: %w", err)
 	}
 	for _, streams := range out {
-		selectAudio(streams)
+		selectAudio(streams, languages.Audio)
 	}
 	return out, nil
 }
 
 // selectAudio sees to it that every file with sound has exactly one piece of
 // it marked.
-func selectAudio(streams []domain.Stream) {
+func selectAudio(streams []domain.Stream, language string) {
 	best := map[int64]int{}
 	rank := func(st domain.Stream) int {
-		switch {
-		case st.Selected:
-			return 2
-		case st.Default:
-			return 1
+		score := 0
+		if st.Selected {
+			score += 4
 		}
-		return 0
+		if language != "" && st.Language == language && !strings.Contains(strings.ToLower(st.Title), "commentary") {
+			score += 2
+		}
+		if st.Default {
+			score++
+		}
+		return score
 	}
 	for i, st := range streams {
 		if st.Video {

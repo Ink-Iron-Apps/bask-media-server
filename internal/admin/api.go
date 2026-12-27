@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -387,11 +388,14 @@ type userView struct {
 
 	// What this account may watch and how much of the server it may use.
 	// Ceiling is an age and -1 means no limit; the caps are zero for none.
-	Ceiling      int   `json:"ceiling"`
-	AllowUnrated bool  `json:"allowUnrated"`
-	MaxStreams   int   `json:"maxStreams"`
-	MaxBitRate   int64 `json:"maxBitRate"`
-	HasPIN       bool  `json:"hasPin"`
+	Ceiling      int  `json:"ceiling"`
+	AllowUnrated bool `json:"allowUnrated"`
+
+	SubtitleLanguage string `json:"subtitleLanguage"`
+	AudioLanguage    string `json:"audioLanguage"`
+	MaxStreams       int    `json:"maxStreams"`
+	MaxBitRate       int64  `json:"maxBitRate"`
+	HasPIN           bool   `json:"hasPin"`
 
 	// FromCloud is whether the account service vouches for this account, and
 	// Active whether it may be used at all. A cloud identity that has just
@@ -430,7 +434,13 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, "read account limits", err)
 			return
 		}
+		languages, err := s.DB.UserLanguages(r.Context(), u.ID)
+		if err != nil {
+			s.fail(w, "read account languages", err)
+			return
+		}
 		out = append(out, userView{
+			SubtitleLanguage: languages.Subtitles, AudioLanguage: languages.Audio,
 			ID: u.ID, Username: u.Username, Admin: u.Admin, CreatedAt: u.CreatedAt,
 			Tokens: len(tokens), Self: me != nil && me.ID == u.ID, Sections: sections,
 			Ceiling: limits.Ceiling, AllowUnrated: limits.AllowUnrated,
@@ -475,6 +485,8 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"id": user.ID, "token": token})
 }
 
+var languageCode = regexp.MustCompile(`^[a-z]{3}$`)
+
 func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	id, ok := idFrom(w, r)
 	if !ok {
@@ -492,6 +504,10 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		MaxBitRate   *int64  `json:"maxBitRate"`
 		PIN          *string `json:"pin"`
 
+		// The languages to read and hear, empty for no preference.
+		SubtitleLanguage *string `json:"subtitleLanguage"`
+		AudioLanguage    *string `json:"audioLanguage"`
+
 		// Whether the account may be used at all. What an administrator sets
 		// on a cloud identity that has turned up and is waiting.
 		Active *bool `json:"active"`
@@ -501,9 +517,15 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Admin == nil && body.Sections == nil && body.Ceiling == nil &&
 		body.AllowUnrated == nil && body.MaxStreams == nil && body.MaxBitRate == nil &&
-		body.PIN == nil && body.Active == nil {
+		body.PIN == nil && body.Active == nil && body.SubtitleLanguage == nil && body.AudioLanguage == nil {
 		writeError(w, http.StatusBadRequest, "nothing to change")
 		return
+	}
+	for _, language := range []*string{body.SubtitleLanguage, body.AudioLanguage} {
+		if language != nil && *language != "" && !languageCode.MatchString(*language) {
+			writeError(w, http.StatusBadRequest, "a language is a three-letter code")
+			return
+		}
 	}
 	user, err := s.DB.User(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -513,6 +535,23 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, "read user", err)
 		return
+	}
+	if body.SubtitleLanguage != nil || body.AudioLanguage != nil {
+		languages, err := s.DB.UserLanguages(r.Context(), id)
+		if err != nil {
+			s.fail(w, "read account languages", err)
+			return
+		}
+		if body.SubtitleLanguage != nil {
+			languages.Subtitles = *body.SubtitleLanguage
+		}
+		if body.AudioLanguage != nil {
+			languages.Audio = *body.AudioLanguage
+		}
+		if err := s.DB.SetUserLanguages(r.Context(), id, languages); err != nil {
+			s.fail(w, "set account languages", err)
+			return
+		}
 	}
 	if body.Admin != nil {
 		if user.Admin && !*body.Admin {

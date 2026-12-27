@@ -48,6 +48,39 @@ type Limits struct {
 	HasPIN bool
 }
 
+// Languages is what an account wants to read and hear, as three-letter codes.
+type Languages struct {
+	// Subtitles is empty for none until one is picked.
+	Subtitles string
+	// Audio is empty for whatever the file calls its default.
+	Audio string
+}
+
+// UserLanguages reads them.
+func (d *DB) UserLanguages(ctx context.Context, userID int64) (Languages, error) {
+	var out Languages
+	err := d.sql.QueryRowContext(ctx,
+		`SELECT subtitle_language, audio_language FROM users WHERE id = ?`, userID).
+		Scan(&out.Subtitles, &out.Audio)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Languages{}, nil
+	}
+	if err != nil {
+		return Languages{}, fmt.Errorf("read languages: %w", err)
+	}
+	return out, nil
+}
+
+// SetUserLanguages writes them.
+func (d *DB) SetUserLanguages(ctx context.Context, userID int64, languages Languages) error {
+	if _, err := d.sql.ExecContext(ctx,
+		`UPDATE users SET subtitle_language = ?, audio_language = ? WHERE id = ?`,
+		languages.Subtitles, languages.Audio, userID); err != nil {
+		return fmt.Errorf("set languages: %w", err)
+	}
+	return nil
+}
+
 // UserLimits reads an account's restrictions.
 func (d *DB) UserLimits(ctx context.Context, userID int64) (Limits, error) {
 	var (

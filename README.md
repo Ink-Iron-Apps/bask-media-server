@@ -366,9 +366,14 @@ Which one a person picks is remembered per account and per file, off included,
 so it is the one selected on the next device they use. It is held by what the
 subtitle is rather than by its number, because a scan renumbers them.
 
+Where nobody has picked, the best subtitle in the account's own language is
+selected: everything said before foreign parts only, one inside the file before
+one beside it. That language is English until it is changed under Users, where
+it can also be turned off.
+
 The sound works the same way: every language and commentary a file holds is
-listed with its codec and channels, the file's own default is selected until a
-person picks another, and that pick is theirs on every device. A library scanned
+listed with its codec and channels, the account's preferred language or else
+the file's own default is selected until a person picks another, and that pick is theirs on every device. A library scanned
 before this existed lists its sound after its next scan.
 
 ## Music

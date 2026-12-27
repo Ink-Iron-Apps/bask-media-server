@@ -67,12 +67,13 @@ func TestASubtitleChoiceIsRememberedPerAccountAndAcrossARescan(t *testing.T) {
 	if err := db.ReplaceSubtitles(ctx, movie.ID, part, scanned); err != nil {
 		t.Fatal(err)
 	}
-	if got := selectedCodecs(t, srv, token, movie.ID); len(got) != 0 {
+	// English is what an account reads until it says otherwise.
+	if got := selectedCodecs(t, srv, token, movie.ID); len(got) != 1 || got[0] != "ass" {
 		t.Fatalf("selected before anybody chose: %v", got)
 	}
 
 	path := "/library/parts/" + itoa(part) + "?allParts=1&subtitleStreamID="
-	before := idOf("ass")
+	before := idOf("subrip")
 	if code := put(t, srv, token, path+itoa(before)); code != http.StatusOK {
 		t.Fatalf("choosing answered %d", code)
 	}
@@ -81,10 +82,10 @@ func TestASubtitleChoiceIsRememberedPerAccountAndAcrossARescan(t *testing.T) {
 	if err := db.ReplaceSubtitles(ctx, movie.ID, part, []domain.Subtitle{scanned[1], scanned[0]}); err != nil {
 		t.Fatal(err)
 	}
-	if idOf("ass") == before {
+	if idOf("subrip") == before {
 		t.Fatal("the rescan did not renumber the rows, so this proves nothing")
 	}
-	if got := selectedCodecs(t, srv, token, movie.ID); len(got) != 1 || got[0] != "ass" {
+	if got := selectedCodecs(t, srv, token, movie.ID); len(got) != 1 || got[0] != "subrip" {
 		t.Errorf("after a rescan selected = %v, want the one chosen", got)
 	}
 
@@ -92,8 +93,17 @@ func TestASubtitleChoiceIsRememberedPerAccountAndAcrossARescan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if chosen, err := db.ChosenSubtitles(ctx, other.ID, []int64{movie.ID}); err != nil || len(chosen) != 0 {
-		t.Errorf("another account sees the choice: %v (%v)", chosen, err)
+	theirs, err := db.Subtitles(ctx, []int64{movie.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SelectSubtitles(ctx, other.ID, theirs); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range theirs[movie.ID] {
+		if sub.Selected != (sub.Codec == "ass") {
+			t.Errorf("another account sees the choice: %+v", sub)
+		}
 	}
 
 	if code := put(t, srv, token, path+"0"); code != http.StatusOK {

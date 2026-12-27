@@ -844,6 +844,14 @@ var migrations = []string{
 		stream_index INTEGER NOT NULL,
 		PRIMARY KEY (user_id, part_id)
 	)`,
+
+	// Migration: the languages an account wants without having to pick them
+	// for every film. Empty subtitles means none until somebody picks one, and
+	// empty sound means whatever the file calls its default. Subtitles start
+	// in English rather than off: a person who does not want them turns them
+	// off once, and one who needs them should not have to find out how.
+	`ALTER TABLE users ADD COLUMN subtitle_language TEXT NOT NULL DEFAULT 'eng'`,
+	`ALTER TABLE users ADD COLUMN audio_language TEXT NOT NULL DEFAULT ''`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {
