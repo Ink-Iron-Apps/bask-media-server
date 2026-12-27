@@ -95,6 +95,9 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle(pattern, s.authenticate(h))
 	}
 
+	authed("GET /bask/settings", s.clientSettings)
+	authed("PUT /bask/settings", s.saveClientSettings)
+
 	authed("GET /library/sections", s.sections)
 	authed("GET /library/sections/{id}/all", s.sectionAll)
 	// What a library can be narrowed by, and the values of each: a client's

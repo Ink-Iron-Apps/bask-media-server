@@ -777,6 +777,20 @@ var migrations = []string{
 		path         TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (user_id, part_id)
 	)`,
+
+	// Migration: what a client's settings are, per account, so that every
+	// device signed in as somebody behaves the same.
+	//
+	// One row per setting rather than one document, so two devices changing
+	// different settings do not undo each other. The value is the client's
+	// own JSON and is never read here.
+	`CREATE TABLE client_settings (
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		key        TEXT NOT NULL,
+		value      TEXT NOT NULL,
+		updated_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, key)
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {
