@@ -28,7 +28,7 @@ func selectedCodecs(t *testing.T, srv *plexapi.Server, token string, itemID int6
 		for _, part := range media.(map[string]any)["Part"].([]any) {
 			streams, _ := part.(map[string]any)["Stream"].([]any)
 			for _, raw := range streams {
-				if stream := raw.(map[string]any); stream["selected"] == true {
+				if stream := raw.(map[string]any); stream["selected"] == true && stream["streamType"] == 3.0 {
 					out = append(out, stream["codec"].(string))
 				}
 			}
@@ -125,7 +125,8 @@ func TestASubtitleChoiceThatMakesNoSenseIsRefused(t *testing.T) {
 		part + "?subtitleStreamID=" + itoa(sub.ID): http.StatusNotFound,
 		part + "?subtitleStreamID=x":               http.StatusBadRequest,
 		part:                                       http.StatusBadRequest,
-		part + "?audioStreamID=1":                  http.StatusNotImplemented,
+		part + "?audioStreamID=1":                  http.StatusNotFound,
+		part + "?audioStreamID=x":                  http.StatusBadRequest,
 		"/library/parts/99999?subtitleStreamID=0":  http.StatusNotFound,
 	} {
 		if code := put(t, srv, token, path); code != want {

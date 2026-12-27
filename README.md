@@ -366,6 +366,11 @@ Which one a person picks is remembered per account and per file, off included,
 so it is the one selected on the next device they use. It is held by what the
 subtitle is rather than by its number, because a scan renumbers them.
 
+The sound works the same way: every language and commentary a file holds is
+listed with its codec and channels, the file's own default is selected until a
+person picks another, and that pick is theirs on every device. A library scanned
+before this existed lists its sound after its next scan.
+
 ## Music
 
 A music library is scanned the other way round from a film one. A film says

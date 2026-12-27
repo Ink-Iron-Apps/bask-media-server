@@ -249,10 +249,12 @@ type media struct {
 	Duration        int64  `xml:"duration,attr,omitempty" json:"duration,omitempty"`
 	Container       string `xml:"container,attr,omitempty" json:"container,omitempty"`
 	VideoResolution string `xml:"videoResolution,attr,omitempty" json:"videoResolution,omitempty"`
+	VideoCodec      string `xml:"videoCodec,attr,omitempty" json:"videoCodec,omitempty"`
+	VideoProfile    string `xml:"videoProfile,attr,omitempty" json:"videoProfile,omitempty"`
+	VideoFrameRate  string `xml:"videoFrameRate,attr,omitempty" json:"videoFrameRate,omitempty"`
 
-	// Width, Height and AspectRatio describe a photograph, which is the one
-	// kind of item whose dimensions are its content rather than a detail of
-	// how it was encoded.
+	// Width, Height and AspectRatio are a photograph's, always, and a video's
+	// where its streams were asked for.
 	Width       int     `xml:"width,attr,omitempty" json:"width,omitempty"`
 	Height      int     `xml:"height,attr,omitempty" json:"height,omitempty"`
 	AspectRatio float64 `xml:"aspectRatio,attr,omitempty" json:"aspectRatio,omitempty"`
@@ -276,9 +278,7 @@ type part struct {
 	Duration  int64  `xml:"duration,attr,omitempty" json:"duration,omitempty"`
 
 	// Stream describes the tracks inside the file, and the sidecars beside
-	// it. Only subtitles for now: a client reads the video and audio it is
-	// playing from the file itself, and what it cannot know without being
-	// told is that there is a .srt in the folder.
+	// it: the picture, the sound to choose between, and the subtitles.
 	Stream []stream `xml:"Stream,omitempty" json:"Stream,omitempty"`
 }
 
@@ -295,7 +295,20 @@ type stream struct {
 	StreamType int    `xml:"streamType,attr" json:"streamType"`
 	Index      int    `xml:"index,attr,omitempty" json:"index,omitempty"`
 	Codec      string `xml:"codec,attr,omitempty" json:"codec,omitempty"`
-	Language   string `xml:"language,attr,omitempty" json:"language,omitempty"`
+	Profile    string `xml:"profile,attr,omitempty" json:"profile,omitempty"`
+	Bitrate    int    `xml:"bitrate,attr,omitempty" json:"bitrate,omitempty"`
+
+	// The next two are a sound's, and the ones after them a picture's.
+	Channels       int     `xml:"channels,attr,omitempty" json:"channels,omitempty"`
+	ChannelLayout  string  `xml:"audioChannelLayout,attr,omitempty" json:"audioChannelLayout,omitempty"`
+	Width          int     `xml:"width,attr,omitempty" json:"width,omitempty"`
+	Height         int     `xml:"height,attr,omitempty" json:"height,omitempty"`
+	BitDepth       int     `xml:"bitDepth,attr,omitempty" json:"bitDepth,omitempty"`
+	FrameRate      float64 `xml:"frameRate,attr,omitempty" json:"frameRate,omitempty"`
+	ColorTransfer  string  `xml:"colorTrc,attr,omitempty" json:"colorTrc,omitempty"`
+	ColorPrimaries string  `xml:"colorPrimaries,attr,omitempty" json:"colorPrimaries,omitempty"`
+
+	Language string `xml:"language,attr,omitempty" json:"language,omitempty"`
 	// LanguageCode is the three-letter code; language is what to show.
 	LanguageCode    string `xml:"languageCode,attr,omitempty" json:"languageCode,omitempty"`
 	Title           string `xml:"title,attr,omitempty" json:"title,omitempty"`

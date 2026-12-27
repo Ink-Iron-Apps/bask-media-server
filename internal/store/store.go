@@ -810,6 +810,40 @@ var migrations = []string{
 		seen_at    INTEGER NOT NULL,
 		PRIMARY KEY (user_id, id)
 	)`,
+
+	// Migration: the pictures and sound inside each file, so that a client
+	// can offer the languages a film has before it opens the film, and which
+	// of them an account chose.
+	//
+	// Filled by the next scan, which probes every file as it always has.
+	`CREATE TABLE streams (
+		part_id         INTEGER NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+		stream_index    INTEGER NOT NULL,
+		item_id         INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+		video           INTEGER NOT NULL,
+		codec           TEXT NOT NULL,
+		profile         TEXT NOT NULL,
+		bit_rate        INTEGER NOT NULL,
+		language        TEXT NOT NULL,
+		title           TEXT NOT NULL,
+		is_default      INTEGER NOT NULL,
+		width           INTEGER NOT NULL,
+		height          INTEGER NOT NULL,
+		bit_depth       INTEGER NOT NULL,
+		frame_rate      REAL NOT NULL,
+		color_transfer  TEXT NOT NULL,
+		color_primaries TEXT NOT NULL,
+		channels        INTEGER NOT NULL,
+		layout          TEXT NOT NULL,
+		PRIMARY KEY (part_id, stream_index)
+	) WITHOUT ROWID`,
+	`CREATE INDEX streams_item ON streams(item_id)`,
+	`CREATE TABLE audio_choices (
+		user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		part_id      INTEGER NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+		stream_index INTEGER NOT NULL,
+		PRIMARY KEY (user_id, part_id)
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

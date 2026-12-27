@@ -12,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -111,6 +113,19 @@ type Stream struct {
 	Language string
 	Title    string
 
+	// Layout is how the channels are arranged: "5.1(side)", "stereo".
+	Layout string
+
+	// ColorTransfer and ColorPrimaries are what tell high dynamic range from
+	// ordinary: "smpte2084" is HDR10, "arib-std-b67" HLG.
+	ColorTransfer  string
+	ColorPrimaries string
+
+	// BitDepth is per channel, and FrameRate in frames per second. Zero for
+	// a stream that is not a picture, or does not say.
+	BitDepth  int
+	FrameRate float64
+
 	// Default, Forced and Hearing are the container's dispositions, which are
 	// how a file says which track to show without being asked and which one
 	// carries only the translated foreign dialogue.
@@ -169,6 +184,11 @@ type probeOutput struct {
 		Height    int    `json:"height"`
 		Channels  int    `json:"channels"`
 		BitRate   string `json:"bit_rate"`
+		Layout    string `json:"channel_layout"`
+		Transfer  string `json:"color_transfer"`
+		Primaries string `json:"color_primaries"`
+		Pixels    string `json:"pix_fmt"`
+		FrameRate string `json:"avg_frame_rate"`
 		Tags      struct {
 			Language string `json:"language"`
 			Title    string `json:"title"`
@@ -217,7 +237,8 @@ func (p *Prober) Probe(ctx context.Context, path string) (Info, error) {
 		"-v", "error",
 		"-show_entries",
 		"format=duration,bit_rate:format_tags=title,artist,album,album_artist,date,genre,track,disc:"+
-			"stream=index,codec_type,codec_name,profile,width,height,channels,bit_rate:"+
+			"stream=index,codec_type,codec_name,profile,width,height,channels,bit_rate,"+
+			"channel_layout,color_transfer,color_primaries,pix_fmt,avg_frame_rate:"+
 			"stream_tags=language,title:stream_disposition=default,forced,hearing_impaired",
 		"-show_chapters",
 		"-of", "json",
@@ -262,6 +283,8 @@ func (p *Prober) Probe(ctx context.Context, path string) (Info, error) {
 			Index: st.Index, Type: st.CodecType, Codec: st.CodecName, Profile: st.Profile,
 			Width: st.Width, Height: st.Height, Channels: st.Channels,
 			Language: st.Tags.Language, Title: st.Tags.Title,
+			Layout: st.Layout, ColorTransfer: st.Transfer, ColorPrimaries: st.Primaries,
+			BitDepth: bitDepth(st.Pixels), FrameRate: frameRate(st.FrameRate),
 			Default: st.Disposition.Default == 1,
 			Forced:  st.Disposition.Forced == 1,
 			Hearing: st.Disposition.HearingImpaired == 1,
@@ -316,6 +339,33 @@ func leadingNumber(value string) int {
 		return 0
 	}
 	return n
+}
+
+// deepPixels is the depth in the name of a pixel format, "yuv420p10le", which
+// eight bit ones leave out.
+var deepPixels = regexp.MustCompile(`p0?(9|10|12|14|16)(le|be)$`)
+
+func bitDepth(pixels string) int {
+	if pixels == "" {
+		return 0
+	}
+	if found := deepPixels.FindStringSubmatch(pixels); found != nil {
+		depth, _ := strconv.Atoi(found[1])
+		return depth
+	}
+	return 8
+}
+
+// frameRate reads a rate written as a fraction, "24000/1001". A picture that
+// does not move is "0/0", which is no rate.
+func frameRate(value string) float64 {
+	above, below, _ := strings.Cut(value, "/")
+	frames, err := strconv.ParseFloat(above, 64)
+	seconds, belowErr := strconv.ParseFloat(below, 64)
+	if err != nil || belowErr != nil || frames <= 0 || seconds <= 0 {
+		return 0
+	}
+	return math.Round(frames/seconds*1000) / 1000
 }
 
 func parseSeconds(value string) (time.Duration, error) {

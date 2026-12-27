@@ -105,6 +105,10 @@ type Found struct {
 	// with no probe — and an empty slice means nothing was found, which are
 	// different answers: the first must not delete what is already known.
 	Subtitles []domain.Subtitle
+
+	// Streams are the pictures and sound inside the file. Nil means nobody
+	// looked, which leaves what is known alone.
+	Streams []domain.Stream
 }
 
 // Writer applies scan results in batches inside one transaction.
@@ -307,6 +311,11 @@ func (w *Writer) add(ctx context.Context, f Found) error {
 	}
 	if err := w.applySubtitles(ctx, itemID, partID, f); err != nil {
 		return err
+	}
+	if f.Streams != nil {
+		if err := replaceStreamsTx(ctx, w.tx, itemID, partID, f.Streams); err != nil {
+			return err
+		}
 	}
 
 	w.seen[f.Path] = struct{}{}

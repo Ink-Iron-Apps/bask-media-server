@@ -403,6 +403,7 @@ func (s *Scanner) toFound(ctx context.Context, section domain.Section, f found) 
 		duration      time.Duration
 		chapters      []domain.Chapter
 		subtitles     []domain.Subtitle
+		streams       []domain.Stream
 		width, height int
 		probed        bool
 	)
@@ -410,6 +411,7 @@ func (s *Scanner) toFound(ctx context.Context, section domain.Section, f found) 
 		if info, err := s.Prober.Probe(ctx, f.path); err == nil {
 			duration, chapters, probed = info.Duration, info.Chapters, true
 			subtitles = embeddedSubtitles(info)
+			streams = pictureAndSound(info)
 			width, height = pictureSize(info)
 		} else if s.Log != nil {
 			s.Log.Debug("could not probe", "path", f.path, "error", err)
@@ -441,6 +443,7 @@ func (s *Scanner) toFound(ctx context.Context, section domain.Section, f found) 
 		Duration:   duration,
 		Chapters:   chapters,
 		Subtitles:  subtitles,
+		Streams:    streams,
 		Width:      width,
 		Height:     height,
 	}
@@ -757,6 +760,34 @@ func embeddedSubtitles(info ffprobe.Info) []domain.Subtitle {
 		})
 	}
 	return out
+}
+
+// pictureAndSound turns the container's video and audio into rows. A cover
+// embedded as a picture is neither.
+func pictureAndSound(info ffprobe.Info) []domain.Stream {
+	out := make([]domain.Stream, 0, len(info.Streams))
+	for _, stream := range info.Streams {
+		if stream.Type != "audio" && (stream.Type != "video" || isCover(stream.Codec)) {
+			continue
+		}
+		out = append(out, domain.Stream{
+			Index: stream.Index, Video: stream.Type == "video",
+			Codec: stream.Codec, Profile: stream.Profile, BitRate: stream.BitRate,
+			Language: LanguageCode(stream.Language), Title: stream.Title, Default: stream.Default,
+			Width: stream.Width, Height: stream.Height, BitDepth: stream.BitDepth, FrameRate: stream.FrameRate,
+			ColorTransfer: stream.ColorTransfer, ColorPrimaries: stream.ColorPrimaries,
+			Channels: stream.Channels, Layout: stream.Layout,
+		})
+	}
+	return out
+}
+
+func isCover(codec string) bool {
+	switch codec {
+	case "mjpeg", "png", "bmp", "gif", "webp":
+		return true
+	}
+	return false
 }
 
 func containerOf(path string) string {

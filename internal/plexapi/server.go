@@ -764,29 +764,26 @@ func (s *Server) streamPart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// selectStreams remembers which subtitle this account wants with a file, so
-// that it is the one selected the next time, on whichever device that is.
+// selectStreams remembers which sound and which subtitle this account wants
+// with a file, so that they are the ones selected the next time, on whichever
+// device that is.
 //
-// Zero is Plex's way of saying none. An audio choice is refused rather than
-// accepted and forgotten: this server does not list audio streams yet, so a
-// client that sends one is holding a number from somewhere else.
+// Zero is Plex's way of saying no subtitle. There is no such thing for sound.
 func (s *Server) selectStreams(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.Error(w, "bad part", http.StatusBadRequest)
 		return
 	}
-	q := r.URL.Query()
-	if q.Has("audioStreamID") {
-		http.Error(w, "this server does not remember audio streams", http.StatusNotImplemented)
+	ctx, q := r.Context(), r.URL.Query()
+	sound, words := q.Has("audioStreamID"), q.Has("subtitleStreamID")
+	soundID, soundErr := strconv.ParseInt(q.Get("audioStreamID"), 10, 64)
+	wordsID, wordsErr := strconv.ParseInt(q.Get("subtitleStreamID"), 10, 64)
+	if !sound && !words || sound && soundErr != nil || words && (wordsErr != nil || wordsID < 0) {
+		http.Error(w, "which stream", http.StatusBadRequest)
 		return
 	}
-	streamID, err := strconv.ParseInt(q.Get("subtitleStreamID"), 10, 64)
-	if err != nil || streamID < 0 {
-		http.Error(w, "which subtitle", http.StatusBadRequest)
-		return
-	}
-	part, err := s.db(r.Context()).Part(r.Context(), id)
+	part, err := s.db(ctx).Part(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "no such part", http.StatusNotFound)
 		return
@@ -796,9 +793,11 @@ func (s *Server) selectStreams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Looked up before anything is written, so that a request naming one good
+	// stream and one bad one changes nothing.
 	var chosen *domain.Subtitle
-	if streamID != 0 {
-		chosen, err = s.db(r.Context()).Subtitle(r.Context(), streamID)
+	if wordsID != 0 {
+		chosen, err = s.db(ctx).Subtitle(ctx, wordsID)
 		if errors.Is(err, store.ErrNotFound) || (err == nil && chosen.PartID != part.ID) {
 			http.Error(w, "that file has no such subtitle", http.StatusNotFound)
 			return
@@ -808,9 +807,27 @@ func (s *Server) selectStreams(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.db(r.Context()).ChooseSubtitle(r.Context(), userFrom(r.Context()).ID, part.ID, chosen); err != nil {
-		s.fail(w, "choose subtitle", err)
-		return
+	user := userFrom(ctx).ID
+	if sound {
+		index, ours := streamIndex(soundID, part.ID)
+		err := store.ErrNotFound
+		if ours {
+			err = s.db(ctx).ChooseAudio(ctx, user, part.ID, index)
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "that file has no such sound", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			s.fail(w, "choose audio", err)
+			return
+		}
+	}
+	if words {
+		if err := s.db(ctx).ChooseSubtitle(ctx, user, part.ID, chosen); err != nil {
+			s.fail(w, "choose subtitle", err)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusOK)
 }
@@ -988,6 +1005,7 @@ func (s *Server) appendItems(ctx context.Context, out *container, section *domai
 		markersByItem   map[int64][]domain.Marker
 		chaptersByItem  map[int64][]domain.Chapter
 		subtitlesByItem map[int64][]domain.Subtitle
+		streamsByItem   map[int64][]domain.Stream
 	)
 	if want.markers {
 		if m, err := s.db(ctx).Markers(ctx, ids); err == nil {
@@ -1010,6 +1028,15 @@ func (s *Server) appendItems(ctx context.Context, out *container, section *domai
 		} else {
 			s.logger().Warn("could not read subtitles", "error", err)
 		}
+		var account int64
+		if user != nil {
+			account = user.ID
+		}
+		if streams, err := s.db(ctx).Streams(ctx, account, ids); err == nil {
+			streamsByItem = streams
+		} else {
+			s.logger().Warn("could not read streams", "error", err)
+		}
 		if user != nil {
 			chosen, err := s.db(ctx).ChosenSubtitles(ctx, user.ID, ids)
 			if err != nil {
@@ -1027,7 +1054,7 @@ func (s *Server) appendItems(ctx context.Context, out *container, section *domai
 
 	for _, it := range items {
 		e := s.renderItem(it, section, rel, progress[it.ID],
-			markersByItem[it.ID], chaptersByItem[it.ID], subtitlesByItem[it.ID])
+			markersByItem[it.ID], chaptersByItem[it.ID], subtitlesByItem[it.ID], streamsByItem[it.ID])
 		if e.Elem == "Directory" {
 			out.Directory = append(out.Directory, e)
 		} else {
@@ -1119,6 +1146,7 @@ func (s *Server) renderItem(
 	itemMarkers []domain.Marker,
 	itemChapters []domain.Chapter,
 	itemSubtitles []domain.Subtitle,
+	itemStreams []domain.Stream,
 ) entry {
 	e := entry{
 		Elem:          elementFor(it.Kind),
@@ -1279,6 +1307,7 @@ func (s *Server) renderItem(
 
 	if len(it.Parts) > 0 {
 		m := media{ID: it.ID, Duration: it.Duration.Milliseconds(), Container: it.Parts[0].Container}
+		m.describe(itemStreams, it.Parts[0].ID)
 		if it.Kind == domain.KindPhoto {
 			width, height := displaySize(it.Parts[0])
 			m.Width, m.Height = width, height
@@ -1305,7 +1334,7 @@ func (s *Server) renderItem(
 				Size:      pt.Size,
 				Container: pt.Container,
 				Duration:  it.Duration.Milliseconds(),
-				Stream:    subtitleStreams(itemSubtitles, pt.ID),
+				Stream:    append(mediaStreams(itemStreams, pt.ID), subtitleStreams(itemSubtitles, pt.ID)...),
 			})
 		}
 		e.Media = append(e.Media, m)

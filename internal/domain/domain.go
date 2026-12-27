@@ -620,6 +620,40 @@ type Chapter struct {
 	End    time.Duration
 }
 
+// Stream is one picture or one piece of sound inside a file. Subtitles are
+// apart from these, because they can also be files of their own.
+type Stream struct {
+	ItemID int64
+	PartID int64
+
+	// Index is the stream's place in the container, which together with the
+	// file is what it is known by.
+	Index int
+
+	// Video tells a picture from sound.
+	Video bool
+
+	Codec    string
+	Profile  string
+	BitRate  int64
+	Language string
+	Title    string
+	Default  bool
+
+	Width          int
+	Height         int
+	BitDepth       int
+	FrameRate      float64
+	ColorTransfer  string
+	ColorPrimaries string
+
+	Channels int
+	Layout   string
+
+	// Selected is whether this is the one to play for whoever is asking.
+	Selected bool
+}
+
 // Subtitle is one set of captions for one file.
 //
 // Either a stream inside the container or a file beside it, because both are
