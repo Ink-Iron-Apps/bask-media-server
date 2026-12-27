@@ -45,6 +45,8 @@ and the Plex vocabulary never reaches storage or scanning.
   scan recognises it by
 - Skip Intro and Skip Credits: markers read from a file's chapters, and
   measured from the audio a season's episodes share where there are none
+- Every Bask device on an account in one list with the version it runs, and one
+  request that has them all update themselves
 - Settings shared by every Bask client signed in to an account, so a change
   made on one device reaches the others
 - Moving from Plex: what was watched and when, resume positions, favourites,

@@ -791,6 +791,25 @@ var migrations = []string{
 		updated_at INTEGER NOT NULL,
 		PRIMARY KEY (user_id, key)
 	)`,
+
+	// Migration: the devices an account plays on, which version of the client
+	// each one runs, and the version somebody asked them all to move to.
+	//
+	// Apart from tokens because a token is a permission and this is a report:
+	// one device can hold two tokens, and a revoked token says nothing about
+	// what is installed on the television.
+	`CREATE TABLE client_devices (
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		id         TEXT NOT NULL,
+		name       TEXT NOT NULL,
+		platform   TEXT NOT NULL,
+		version    TEXT NOT NULL,
+		updatable  INTEGER NOT NULL DEFAULT 0,
+		note       TEXT NOT NULL DEFAULT '',
+		wanted     TEXT NOT NULL DEFAULT '',
+		seen_at    INTEGER NOT NULL,
+		PRIMARY KEY (user_id, id)
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

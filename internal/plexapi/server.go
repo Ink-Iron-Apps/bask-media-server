@@ -97,6 +97,10 @@ func (s *Server) Handler() http.Handler {
 
 	authed("GET /bask/settings", s.clientSettings)
 	authed("PUT /bask/settings", s.saveClientSettings)
+	authed("GET /bask/devices", s.devices)
+	authed("PUT /bask/devices/{id}", s.seeDevice)
+	authed("DELETE /bask/devices/{id}", s.forgetDevice)
+	authed("POST /bask/devices/update", s.wantVersion)
 
 	authed("GET /library/sections", s.sections)
 	authed("GET /library/sections/{id}/all", s.sectionAll)
