@@ -110,7 +110,10 @@ type Manager struct {
 	byKey    map[string]*Session
 	stop     chan struct{}
 	stopped  bool
-	wg       sync.WaitGroup
+
+	toneMapOnce sync.Once
+	toneMaps    bool
+	wg          sync.WaitGroup
 }
 
 // New prepares a manager and starts the watchdog that reaps idle sessions.

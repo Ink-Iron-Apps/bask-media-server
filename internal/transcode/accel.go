@@ -46,7 +46,19 @@ type Accel struct {
 	// frames back to system memory to resize them gives away most of what
 	// the hardware was for.
 	Scale func(height int) string
+
+	// Load puts a frame that needs no scaling into the shape the encoder
+	// takes. Eight bits, always: H.264 hardware refuses the ten that most
+	// HEVC files have, and says only that it found no capable device.
+	Load string
 }
+
+const eightBit = "format=nv12"
+
+// toneMap brings high dynamic range down to what every screen shows: into
+// linear light, down to the smaller range of colours, and back.
+const toneMap = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709," +
+	"tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
 
 // softwareScale is the filter the CPU encoder uses, and the fallback for any
 // accelerator that does not scale on the device.
@@ -110,6 +122,7 @@ func accelerators() []Accel {
 				Encoder: "h264_vaapi",
 				Before:  []string{"-vaapi_device", vaapiDevice()},
 				Quality: []string{"-compression_level", "1"},
+				Load:    eightBit + ",hwupload",
 				Scale: func(height int) string {
 					return fmt.Sprintf("format=nv12,hwupload,scale_vaapi=-2:%d", height)
 				},
@@ -176,6 +189,24 @@ func works(ctx context.Context, ffmpeg string, accel Accel) bool {
 	return exec.CommandContext(ctx, ffmpeg, args...).Run() == nil
 }
 
+// canToneMap reports whether this ffmpeg has what [toneMap] is written in,
+// which a build without zimg does not. Asked once, the first time a film needs
+// it: without it such a film still plays, in the wrong colours.
+func (m *Manager) canToneMap() bool {
+	m.toneMapOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		m.toneMaps = exec.CommandContext(ctx, m.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+			"-f", "lavfi", "-i", "color=size=64x64:rate=1:duration=1",
+			"-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,"+toneMap,
+			"-frames:v", "1", "-f", "null", "-").Run() == nil
+		if !m.toneMaps {
+			m.logger().Warn("this ffmpeg cannot bring down high dynamic range; such films convert in the wrong colours")
+		}
+	})
+	return m.toneMaps
+}
+
 // video appends the encoder's half of a command line, hardware or not.
 //
 // One function so the software and hardware paths cannot drift: every
@@ -215,19 +246,38 @@ func (s *Session) video(args []string, seconds float64, height int, bitRate int6
 			"-maxrate", fmt.Sprintf("%d", bitRate),
 			"-bufsize", fmt.Sprintf("%d", bitRate*2))
 	}
-	// The filter chain. A text subtitle is rendered first, on the processor,
-	// because libass draws text and not device frames — which also puts it
-	// in the right place for VAAPI, whose own chain starts by uploading.
-	//
 	// A bitmap subtitle has already been dealt with by the filtergraph in
-	// [Session.args], so nothing here scales it again.
-	burning := plan.Burning() && plan.Burn.Picture
+	// [Session.args], so nothing here touches the picture again.
+	if plan.Burning() && plan.Burn.Picture {
+		return args
+	}
+
+	// The filter chain. Bringing the range down costs by the pixel and is done
+	// on the processor, so such a picture is made smaller first, there too. A
+	// text subtitle comes after that, because it is written in ordinary
+	// colours, and before anything goes to the device, because libass draws on
+	// ordinary frames.
 	chain := []string{}
+	if plan.HDR && s.manager.canToneMap() {
+		if height > 0 {
+			chain = append(chain, softwareScale(height))
+			height = 0
+		}
+		chain = append(chain, toneMap)
+	}
 	if subtitle := s.subtitleFilter(); subtitle != "" {
 		chain = append(chain, subtitle)
 	}
-	if height > 0 && !burning {
+	if height > 0 {
 		chain = append(chain, scale(height))
+	}
+	if accel != nil {
+		switch {
+		case accel.Load == "":
+			chain = append(chain, eightBit)
+		case height == 0:
+			chain = append(chain, accel.Load)
+		}
 	}
 	if len(chain) > 0 {
 		args = append(args, "-vf", strings.Join(chain, ","))

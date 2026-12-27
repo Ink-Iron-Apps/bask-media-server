@@ -485,7 +485,11 @@ func (s *Session) overlay(height int) string {
 	// format=yuv420p before the overlay, because a bitmap subtitle arrives as
 	// RGB and overlaying onto a format the encoder cannot take is how this
 	// fails at the end of the chain rather than at the start.
-	video += "format=yuv420p[vbase];"
+	if s.req.Plan.HDR && s.manager.canToneMap() {
+		video += toneMap + "[vbase];"
+	} else {
+		video += "format=yuv420p[vbase];"
+	}
 	subtitle := fmt.Sprintf("[0:%d]", burn.Index)
 	return video + "[vbase]" + subtitle + "overlay[vout]"
 }

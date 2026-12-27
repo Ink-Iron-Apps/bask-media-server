@@ -505,6 +505,11 @@ How that is decided:
   costs the audio and leaves every frame of the picture untouched. A
   container that a client cannot open, with streams it can decode, is a
   *direct stream*: the packets are copied, nothing is re-encoded.
+- **High dynamic range is brought down.** An HDR10 or HLG film converted as it
+  is comes out grey, so its colours are mapped to what an ordinary screen shows,
+  at 1080p at most, because that work is done on the processor. It needs an
+  ffmpeg built with zimg, which the usual builds are. Dolby Vision without an
+  HDR10 layer is not covered.
 - **Conversion is bounded.** Three at a time by default
   (`-transcode-sessions`, and `0` turns it off), each one an ffmpeg in its own
   process group with an idle deadline: a viewer who closes a laptop stops

@@ -179,8 +179,10 @@ func (s *Server) conversionFrom(r *http.Request) (*conversion, error) {
 	}
 	var why []string
 
-	out.width, plan.Height = fitted(video.Width, video.Height, q.Get("videoResolution"))
+	out.width, plan.Height = video.Width, fitted(video.Width, video.Height, q.Get("videoResolution"))
+	plan.ToneMap(video)
 	if plan.Height > 0 {
+		out.width = (video.Width*plan.Height/video.Height + 1) / 2 * 2
 		why = append(why, fmt.Sprintf("the resolution is limited to %dp", plan.Height))
 	}
 
@@ -227,20 +229,19 @@ func (s *Server) fileRate(c *conversion) int64 {
 	return 0
 }
 
-// fitted is the picture made to fit the size a client named, "1280x720". The
-// height is zero where it already does, which is what leaves it alone.
-func fitted(width, height int, within string) (int, int) {
+// fitted is the height at which a picture fits the size a client named,
+// "1280x720", or zero where it already does and is left alone.
+func fitted(width, height int, within string) int {
 	w, h, found := strings.Cut(within, "x")
 	maxWidth, widthErr := strconv.Atoi(w)
 	maxHeight, heightErr := strconv.Atoi(h)
 	if !found || widthErr != nil || heightErr != nil || maxWidth < 16 || maxHeight < 16 || width <= 0 || height <= 0 ||
 		width <= maxWidth && height <= maxHeight {
-		return width, 0
+		return 0
 	}
 	// Rounded down, because the encoder wants even numbers and rounding up
 	// would leave the size that was asked for.
-	fit := max(min(maxHeight, height*maxWidth/width)/2*2, 2)
-	return (width*fit/height + 1) / 2 * 2, fit
+	return max(min(maxHeight, height*maxWidth/width)/2*2, 2)
 }
 
 // planSound picks the sound and what to do with it: the one the request names,

@@ -25,6 +25,8 @@ func recordingFFmpeg(t *testing.T) (ffmpeg string, args func() string) {
 	log := filepath.Join(dir, "args.log")
 	script := `#!/bin/sh
 printf '%s\n' "$*" >> ` + log + `
+# Anything that is not an encode is this package asking what works here.
+case "$*" in *-hls_segment_filename*) ;; *) exit 0 ;; esac
 out="$PWD"
 printf 'x' > "$out/init.mp4"
 printf 'xxxx' > "$out/seg00000.m4s"

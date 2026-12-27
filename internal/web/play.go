@@ -167,6 +167,7 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request) {
 		// Nothing can be copied and drawn on at the same time.
 		plan.Burn = burn
 		plan.Mode, plan.VideoCodec = playback.ModeTranscode, "h264"
+		plan.ToneMap(info.Video())
 		if plan.AudioCodec == "" {
 			plan.AudioCodec = "copy"
 		}

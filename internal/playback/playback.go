@@ -114,6 +114,12 @@ type Plan struct {
 	// VideoBitRate is the ceiling for a re-encode, in bits per second.
 	VideoBitRate int64
 
+	// HDR is whether the picture in the file is high dynamic range, which has
+	// to be brought down to what H.264 carries: encoded as it is, it comes out
+	// grey and washed out. Said of the file, so it is set even in a plan that
+	// copies the picture. See [Plan.ToneMap].
+	HDR bool
+
 	// AudioStream is which stream of the file to take the sound from, by the
 	// number the container gives it. Zero takes the first there is, which is
 	// also what that number would mean in the rare file that begins with it.
@@ -174,6 +180,30 @@ func (b *BurnIn) Key() string {
 		return ""
 	}
 	return fmt.Sprintf("%s#%d", b.Path, b.Index)
+}
+
+// The largest picture that high dynamic range is brought down in. Every pixel
+// of it goes through the processor on the way, and at 4K a desktop does not
+// keep up with the film.
+const toneMapWidth, toneMapHeight = 1920, 1080
+
+// IsHDR reports whether a picture is high dynamic range: HDR10 and what is
+// built on it, or HLG.
+func IsHDR(video *ffprobe.Stream) bool {
+	return video != nil && (video.ColorTransfer == "smpte2084" || video.ColorTransfer == "arib-std-b67")
+}
+
+// ToneMap notes whether the picture is high dynamic range and, in a plan that
+// encodes it again, holds it to a size that is done as fast as it is watched.
+func (p *Plan) ToneMap(video *ffprobe.Stream) {
+	p.HDR = IsHDR(video)
+	if !p.HDR || p.VideoCodec == "copy" || video.Width <= 0 || video.Height <= 0 {
+		return
+	}
+	fits := min(toneMapHeight, video.Height*toneMapWidth/video.Width) / 2 * 2
+	if fits > 0 && fits < heightOf(video, p.Height) {
+		p.Height = fits
+	}
 }
 
 // Transcoding reports whether this plan needs ffmpeg at all.
@@ -260,6 +290,7 @@ func Decide(info ffprobe.Info, container string, caps Capabilities) Plan {
 		}
 	}
 
+	plan.ToneMap(video)
 	if plan.Mode != ModeDirect && plan.VideoCodec == "h264" {
 		plan.VideoBitRate = bitRateFor(heightOf(video, plan.Height))
 		// The ceiling the client named wins over the one this server would

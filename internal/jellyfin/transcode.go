@@ -224,6 +224,7 @@ func (s *Server) negotiate(ctx context.Context, it domain.Item, part domain.Part
 		// it. Converting is the only remaining answer.
 		plan.Mode = playback.ModeTranscode
 		plan.VideoCodec, plan.AudioCodec = "h264", "aac"
+		plan.ToneMap(info.Video())
 		plan.Why = "this client asked not to be sent the file"
 	}
 	return plan
@@ -296,6 +297,9 @@ func transcodingURL(it domain.Item, part domain.Part, plan playback.Plan, want w
 	if plan.Channels > 0 {
 		query.Set("AudioChannels", strconv.Itoa(plan.Channels))
 	}
+	if plan.HDR {
+		query.Set("ToneMap", "true")
+	}
 	if plan.VideoBitRate > 0 {
 		query.Set("VideoBitrate", strconv.FormatInt(plan.VideoBitRate, 10))
 	}
@@ -322,6 +326,7 @@ func wirePlan(r *http.Request) playback.Plan {
 		Height:       min(max(intQuery(r, "MaxHeight"), 0), 4320),
 		Channels:     min(max(intQuery(r, "AudioChannels"), 0), 8),
 		VideoBitRate: min(max(int64(intQuery(r, "VideoBitrate")), 0), 100_000_000),
+		HDR:          boolQuery(r, "ToneMap"),
 	}
 	plan.Mode = playback.ModeTranscode
 	if plan.VideoCodec == "copy" && plan.AudioCodec == "copy" {

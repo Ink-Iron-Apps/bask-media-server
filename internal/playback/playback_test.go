@@ -140,3 +140,28 @@ func TestAClientThatClaimsNothingGetsTheFile(t *testing.T) {
 		t.Fatalf("plan = %+v", plan)
 	}
 }
+
+// Bringing the range down is slow by the pixel, so the picture is held to a
+// size that keeps up with the film, and one that is copied is left alone.
+func TestHighDynamicRangeIsConvertedNoLargerThanItCanBeDone(t *testing.T) {
+	for _, c := range []struct {
+		name                 string
+		width, height, asked int
+		transfer, codec      string
+		wantHDR              bool
+		want                 int
+	}{
+		{"4K", 3840, 2160, 0, "smpte2084", "h264", true, 1080},
+		{"wide 4K", 3840, 1600, 0, "smpte2084", "h264", true, 800},
+		{"already asked for less", 3840, 2160, 720, "smpte2084", "h264", true, 720},
+		{"1080p", 1920, 1080, 0, "arib-std-b67", "h264", true, 0},
+		{"copied", 3840, 2160, 0, "smpte2084", "copy", true, 0},
+		{"ordinary", 3840, 2160, 0, "bt709", "h264", false, 0},
+	} {
+		plan := playback.Plan{VideoCodec: c.codec, Height: c.asked}
+		plan.ToneMap(&ffprobe.Stream{Width: c.width, Height: c.height, ColorTransfer: c.transfer})
+		if plan.HDR != c.wantHDR || plan.Height != c.want {
+			t.Errorf("%s: HDR %v at %d, want %v at %d", c.name, plan.HDR, plan.Height, c.wantHDR, c.want)
+		}
+	}
+}
