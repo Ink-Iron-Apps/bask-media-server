@@ -85,6 +85,19 @@ beforeEach(async () => {
   );
 });
 
+describe("a server saying who it is", () => {
+  it("is told its own name, and nobody else is", async () => {
+    const rae = await account("whois@example.com");
+    const made = await call("POST", "/servers", { body: { name: "Home" }, token: rae.token });
+    const { server, secret } = made.body;
+    const own = await call("GET", "/servers/" + server.id, { token: secret });
+    expect(own.status).toBe(200);
+    expect(own.body).toEqual({ id: server.id, name: "Home" });
+    expect((await call("GET", "/servers/" + server.id, { token: "wrong" })).status).toBe(401);
+    expect((await call("GET", "/servers/" + server.id, { token: rae.token })).status).toBe(401);
+  });
+});
+
 describe("accounts", () => {
   it("registers somebody and signs them back in", async () => {
     const made = await call("POST", "/accounts", {

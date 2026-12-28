@@ -35,6 +35,10 @@ const (
 	// KeyTMDB is the metadata provider's key, stored so it survives a restart
 	// and can be set without one.
 	KeyTMDB = "tmdb_key"
+	// KeySharedMetadata is anything at all when a server with no key of its
+	// own may ask Bask's metadata service. Off until somebody says so,
+	// because it sends the titles in the library there.
+	KeySharedMetadata = "shared_metadata"
 	// KeyTVDB and KeyTVDBPIN are TheTVDB's credentials, used for artwork
 	// only. Empty means that source is not offered, which is the default:
 	// nothing about a library reaches a third party until somebody puts a

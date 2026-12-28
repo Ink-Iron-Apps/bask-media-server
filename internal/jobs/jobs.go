@@ -13,6 +13,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/inknironapps/bask-media-server/internal/artwork"
+	"github.com/inknironapps/bask-media-server/internal/cloud"
 	"github.com/inknironapps/bask-media-server/internal/detect"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 	"github.com/inknironapps/bask-media-server/internal/enrich"
@@ -43,19 +45,43 @@ import (
 // what it should be.
 func TMDBProvider(db *store.DB, fallback string, concurrency int) func(context.Context) (metadata.Provider, error) {
 	return func(ctx context.Context) (metadata.Provider, error) {
-		key := fallback
-		stored, err := db.ServerValue(ctx, store.KeyTMDB)
+		client, err := tmdbClient(ctx, db, fallback, concurrency)
 		if err != nil {
 			return nil, err
 		}
-		if stored != "" {
-			key = stored
-		}
-		if key == "" {
-			return nil, errors.New("no TMDB key: save one in the admin interface, or pass -tmdb-key")
-		}
+		return client, nil
+	}
+}
+
+var errNoTMDB = errors.New("no TMDB key: save one in the admin interface, or pass -tmdb-key")
+
+// tmdbClient is the way to TMDB this server has: its own key, or Bask's
+// service where somebody has turned that on.
+func tmdbClient(ctx context.Context, db *store.DB, fallback string, concurrency int) (*tmdb.Client, error) {
+	key, err := db.ServerValue(ctx, store.KeyTMDB)
+	if err != nil {
+		return nil, err
+	}
+	if key = cmp.Or(key, fallback); key != "" {
 		return tmdb.New(key, concurrency)
 	}
+	shared, err := db.ServerValue(ctx, store.KeySharedMetadata)
+	if err != nil {
+		return nil, err
+	}
+	if shared == "" {
+		return nil, errNoTMDB
+	}
+	link, err := (&cloud.Service{Values: db}).Link(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Only a link with Bask's own account service. The secret of any other
+	// is for that one alone.
+	if link == nil || link.Issuer != cloud.BaskIssuer {
+		return nil, errors.New("the Bask metadata service needs this server linked to a Bask account")
+	}
+	return tmdb.NewShared(link.ServerID, link.Secret, concurrency)
 }
 
 // Kind is which pass a job runs.

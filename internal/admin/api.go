@@ -846,6 +846,11 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, "read settings", err)
 		return
 	}
+	shared, err := s.DB.ServerValue(r.Context(), store.KeySharedMetadata)
+	if err != nil {
+		s.fail(w, "read settings", err)
+		return
+	}
 	subtitleKey, err := s.DB.ServerValue(r.Context(), store.KeyOpenSubtitles)
 	if err != nil {
 		s.fail(w, "read settings", err)
@@ -891,7 +896,8 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		"tmdbKeyStored": key != "",
 		// A key can also arrive on the command line or from the environment,
 		// which is what a server set up before this page existed looks like.
-		"tmdbKeyElsewhere": key == "" && s.Jobs.Can(r.Context(), jobs.KindEnrich) == nil,
+		"tmdbKeyElsewhere": key == "" && shared == "" && s.Jobs.Can(r.Context(), jobs.KindEnrich) == nil,
+		"sharedMetadata":   shared != "",
 		// The subtitle service, which is off until there is a key: nothing
 		// about this library reaches a third party before that.
 		"subtitleKeyStored": subtitleKey != "",
@@ -917,8 +923,12 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name        *string `json:"name"`
-		TMDBKey     *string `json:"tmdbKey"`
+		Name    *string `json:"name"`
+		TMDBKey *string `json:"tmdbKey"`
+
+		// SharedMetadata is whether to ask Bask's service without a key.
+		SharedMetadata *bool `json:"sharedMetadata"`
+
 		SubtitleKey *string `json:"subtitleKey"`
 		TVDBKey     *string `json:"tvdbKey"`
 		TVDBPIN     *string `json:"tvdbPin"`
@@ -952,6 +962,16 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request) {
 		// second secret kept next to the first.
 		if err := s.DB.SetServerValue(r.Context(), store.KeyTMDB, strings.TrimSpace(*body.TMDBKey)); err != nil {
 			s.fail(w, "set key", err)
+			return
+		}
+	}
+	if body.SharedMetadata != nil {
+		value := ""
+		if *body.SharedMetadata {
+			value = "on"
+		}
+		if err := s.DB.SetServerValue(r.Context(), store.KeySharedMetadata, value); err != nil {
+			s.fail(w, "set metadata service", err)
 			return
 		}
 	}

@@ -5,7 +5,7 @@
   "description": "The Bask account service: accounts, servers, invitations and the assertions a server verifies.",
   "scripts": {
     "dev": "cf dev",
-    "test": "vitest run",
+    "test": "vitest run --exclude metadata && vitest run --root metadata",
     "deploy": "cf deploy"
   },
   "devDependencies": {

@@ -1,0 +1,10 @@
+{
+  "name": "bask-metadata",
+  "private": true,
+  "type": "module",
+  "description": "The Bask metadata service: what The Movie Database answered, asked once and kept inside its six months. Installed and tested from the folder above.",
+  "devDependencies": {
+    "cf": "^1.0.0",
+    "wrangler": "4.166.0"
+  }
+}

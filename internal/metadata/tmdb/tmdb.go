@@ -46,6 +46,11 @@ type Client struct {
 	key    string
 	bearer bool
 
+	// base is where to ask, and server the id to give with the key, when
+	// asking Bask's own service in TMDB's place. Empty for TMDB itself.
+	base   string
+	server string
+
 	// movieGenreNames and showGenreNames turn the genre ids a search result
 	// carries into words, fetched once each. See genres.go.
 	movieGenreNames genreNames
@@ -80,6 +85,24 @@ func New(key string, concurrency int) (*Client, error) {
 		bearer: strings.Count(key, ".") >= 2, // a v4 token is a JWT
 		gate:   make(chan struct{}, concurrency),
 	}, nil
+}
+
+// SharedURL is Bask's own service, which asks TMDB once for everybody and
+// answers in the same words. A variable so tests can point it at a fake.
+var SharedURL = "https://metadata.baskmedia.app/3"
+
+// NewShared builds a client for a server with no key of its own, which shows
+// who it is with its link to a Bask account instead.
+func NewShared(serverID, secret string, concurrency int) (*Client, error) {
+	if serverID == "" || secret == "" {
+		return nil, errors.New("this server is not linked to a Bask account")
+	}
+	c, err := New(secret, concurrency)
+	if err != nil {
+		return nil, err
+	}
+	c.bearer, c.base, c.server = true, SharedURL, serverID
+	return c, nil
 }
 
 // Name identifies the provider.
@@ -229,7 +252,11 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, out an
 		params.Set("api_key", c.key)
 	}
 
-	endpoint := BaseURL + path
+	base := BaseURL
+	if c.base != "" {
+		base = c.base
+	}
+	endpoint := base + path
 	if encoded := params.Encode(); encoded != "" {
 		endpoint += "?" + encoded
 	}
@@ -241,6 +268,9 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, out an
 	req.Header.Set("Accept", "application/json")
 	if c.bearer {
 		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	if c.server != "" {
+		req.Header.Set("X-Bask-Server", c.server)
 	}
 
 	resp, err := c.http.Do(req)
@@ -256,6 +286,9 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, out an
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes))
 		return errNotFound
 	case resp.StatusCode == http.StatusUnauthorized:
+		if c.server != "" {
+			return errors.New("the Bask metadata service did not accept this server")
+		}
 		return errors.New("tmdb rejected the key")
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return errors.New("tmdb rate limited this pass")

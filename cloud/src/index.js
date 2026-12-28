@@ -113,6 +113,7 @@ async function route(request, env, url) {
   const server = path.match(/^\/servers\/([A-Za-z0-9_-]{1,64})(\/[A-Za-z0-9_\-/]*)?$/);
   if (server) {
     const [, serverID, rest = ""] = server;
+    if (method === "GET" && rest === "") return whoIs(request, env, serverID);
     if (method === "PUT" && rest === "/addresses") return setAddresses(request, env, serverID);
     if (method === "POST" && rest === "/invitations") return invite(request, env, serverID);
     if (method === "GET" && rest === "/members") return members(request, env, serverID);
@@ -563,6 +564,16 @@ async function serverFor(request, env, serverID) {
     .run()
     .catch(() => {});
   return row;
+}
+
+/**
+ * whoIs tells a server, or another of these services on its behalf, that its
+ * secret is good. Its own name is all it learns.
+ */
+async function whoIs(request, env, serverID) {
+  const server = await serverFor(request, env, serverID);
+  if (!server) return fail(401, "that is not this server's secret");
+  return json({ id: server.id, name: server.name });
 }
 
 /** ownerOf resolves an account that owns this server, for the owner's routes. */

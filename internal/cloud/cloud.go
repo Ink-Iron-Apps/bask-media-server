@@ -29,6 +29,10 @@ import (
 // LinkKey is where the link is stored in the server table.
 const LinkKey = "cloud.link"
 
+// BaskIssuer is the account service Bask runs. A server can be linked to
+// another.
+const BaskIssuer = "https://account.baskmedia.app"
+
 // ErrNotLinked is every refusal that comes of this server not being claimed,
 // so a caller cannot mistake "no account service" for "that assertion is bad".
 var ErrNotLinked = errors.New("this server is not linked to an account service")

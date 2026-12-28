@@ -2,10 +2,10 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/inknironapps/bask-media-server/internal/metadata"
-	"github.com/inknironapps/bask-media-server/internal/metadata/tmdb"
 	"github.com/inknironapps/bask-media-server/internal/metadata/tvdb"
 	"github.com/inknironapps/bask-media-server/internal/store"
 )
@@ -31,18 +31,10 @@ func ArtworkSources(db *store.DB, tmdbFallback string, concurrency int, log *slo
 		// TMDB first, because it is the same key the library was matched
 		// with: a server that enriches at all can browse pictures with no
 		// further setting.
-		key := tmdbFallback
-		if stored, err := db.ServerValue(ctx, store.KeyTMDB); err != nil {
-			log.Warn("could not read the TMDB key", "error", err)
-		} else if stored != "" {
-			key = stored
-		}
-		if key != "" {
-			if client, err := tmdb.New(key, concurrency); err == nil {
-				out = append(out, client)
-			} else {
-				log.Warn("TMDB artwork is not available", "error", err)
-			}
+		if client, err := tmdbClient(ctx, db, tmdbFallback, concurrency); err == nil {
+			out = append(out, client)
+		} else if !errors.Is(err, errNoTMDB) {
+			log.Warn("TMDB artwork is not available", "error", err)
 		}
 
 		tvdbKey, err := db.ServerValue(ctx, store.KeyTVDB)

@@ -2330,6 +2330,14 @@ views.settings = async function (main) {
   ]);
   const name = el('input', { id: 'server-name', value: settings.name || '' });
   const key = el('input', { id: 'tmdb-key', type: 'password', placeholder: settings.tmdbKeyStored ? 'stored' : 'not set', spellcheck: 'false' });
+  const shared = el('input', { type: 'checkbox', id: 'shared-metadata' });
+  shared.checked = !!settings.sharedMetadata;
+  shared.addEventListener('change', async () => {
+    try {
+      await api('PATCH', '/settings', { sharedMetadata: shared.checked });
+      toast(shared.checked ? 'On. Fetch metadata to use it.' : 'Off.');
+    } catch (err) { shared.checked = !shared.checked; failed(err); }
+  });
   const tvdbKey = el('input', {
     id: 'tvdb-key', type: 'password',
     placeholder: settings.tvdbKeyStored ? 'stored' : 'not set', spellcheck: 'false',
@@ -2392,8 +2400,11 @@ views.settings = async function (main) {
           ? 'A key is stored. Typing a new one replaces it; the one stored is never sent back to this page.'
           : (settings.tmdbKeyElsewhere
             ? 'A key is coming from the command line or the environment. One saved here would be used instead.'
-            : 'Without a key the library is browsable and playable and simply has no posters or summaries.'),
+            : 'Without a key, the library can still get posters and summaries from Bask\'s own service below. With neither it is browsable and playable and simply has none.'),
       }),
+      el('label', { for: 'shared-metadata' }, shared, ' Use Bask\'s metadata service'),
+      el('p', { class: 'muted', text: 'Used only when there is no key here, and only while this server is linked to a Bask account. It is sent the titles and years of what is in this library, answers from what it has already asked TMDB, and does not record who asked.'
+        + (account && account.linked === false ? ' This server is not linked yet.' : '') }),
       el('div', { class: 'row' },
         el('button', {
           class: 'primary',

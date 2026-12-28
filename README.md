@@ -62,6 +62,9 @@ and the Plex vocabulary never reaches storage or scanning.
   request that has them all update themselves
 - Settings shared by every Bask client signed in to an account, so a change
   made on one device reaches the others
+- Posters and details without a key, through a metadata service of Bask's that
+  asks TMDB once for everybody. Off until it is turned on, and what it is sent
+  is in [docs/METADATA-SERVICE.md](docs/METADATA-SERVICE.md)
 - Moving from Plex, Jellyfin or Emby: what was watched and when, resume
   positions, favourites, and the playlists and collections made by hand,
   matched by file path, and the posters, summaries and casts, so no metadata
