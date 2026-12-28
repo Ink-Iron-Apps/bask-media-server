@@ -86,6 +86,12 @@ const (
 	SectionShows  SectionKind = "shows"
 	SectionMusic  SectionKind = "music"
 	SectionPhotos SectionKind = "photos"
+
+	// SectionAudiobooks holds books read aloud. The shape is music's, an
+	// author over a book over its files, so every client that can play an
+	// album can play a book. What differs is in books.go: a book has one
+	// place kept in it rather than one per file, and a narrator and a series.
+	SectionAudiobooks SectionKind = "audiobooks"
 )
 
 // TopKind is the kind a section's top level holds: what a client sees when it
@@ -94,7 +100,7 @@ func (k SectionKind) TopKind() Kind {
 	switch k {
 	case SectionShows:
 		return KindShow
-	case SectionMusic:
+	case SectionMusic, SectionAudiobooks:
 		return KindArtist
 	case SectionPhotos:
 		return KindPhotoAlbum
@@ -106,7 +112,7 @@ func (k SectionKind) TopKind() Kind {
 // Valid reports whether this is a kind of library BMS knows how to scan.
 func (k SectionKind) Valid() bool {
 	switch k {
-	case SectionMovies, SectionShows, SectionMusic, SectionPhotos:
+	case SectionMovies, SectionShows, SectionMusic, SectionPhotos, SectionAudiobooks:
 		return true
 	default:
 		return false

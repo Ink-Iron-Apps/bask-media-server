@@ -878,6 +878,29 @@ var migrations = []string{
 		sections   TEXT NOT NULL,
 		created_at INTEGER NOT NULL
 	)`,
+
+	// What an audiobook has that an album has not. See books.go.
+	//
+	// The folder is the identity, because a title is corrected by hand and
+	// two readings of one novel share theirs. The lists are JSON for the
+	// reason a library's settings are: they are read and written whole.
+	`CREATE TABLE books (
+		item_id      INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+		section_id   INTEGER NOT NULL REFERENCES sections(id) ON DELETE CASCADE,
+		folder       TEXT NOT NULL,
+		subtitle     TEXT NOT NULL DEFAULT '',
+		authors      TEXT NOT NULL DEFAULT '[]',
+		narrators    TEXT NOT NULL DEFAULT '[]',
+		series       TEXT NOT NULL DEFAULT '',
+		position     TEXT NOT NULL DEFAULT '',
+		publisher    TEXT NOT NULL DEFAULT '',
+		description  TEXT NOT NULL DEFAULT '',
+		language     TEXT NOT NULL DEFAULT '',
+		asin         TEXT NOT NULL DEFAULT '',
+		isbn         TEXT NOT NULL DEFAULT '',
+		own_chapters INTEGER NOT NULL DEFAULT 0,
+		UNIQUE (section_id, folder)
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

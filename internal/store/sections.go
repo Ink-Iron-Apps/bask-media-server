@@ -313,7 +313,7 @@ func Sorts(kind domain.SectionKind) []SortOption {
 		// A photo library is a camera roll: newest first is what anybody
 		// opening it wants, and there is nothing else worth offering.
 		return []SortOption{added, title}
-	case domain.SectionMusic:
+	case domain.SectionMusic, domain.SectionAudiobooks:
 		return []SortOption{title, added, {Key: SortYear, Title: "Year", Descend: true}}
 	default:
 		return []SortOption{

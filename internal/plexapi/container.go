@@ -90,6 +90,11 @@ type entry struct {
 	Title string `xml:"title,attr,omitempty" json:"title,omitempty"`
 	Agent string `xml:"agent,attr,omitempty" json:"agent,omitempty"`
 
+	// Books marks an audiobook library. To every other client it is a music
+	// library, which is what Plex calls one too; Bask reads this and asks for
+	// whole books on the /bask/books routes instead.
+	Books bool `xml:"baskBooks,attr,omitempty" json:"baskBooks,omitempty"`
+
 	// Filter, FilterType and FastKey belong to the rows of a filter menu: a
 	// Plex client reads which field a row narrows, what sort of value it
 	// takes, and — on a value — the listing it stands for.

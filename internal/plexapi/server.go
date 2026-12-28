@@ -114,6 +114,12 @@ func (s *Server) Handler() http.Handler {
 	authed("DELETE /bask/devices/{id}", s.forgetDevice)
 	authed("POST /bask/devices/update", s.wantVersion)
 
+	// Audiobooks, whole: one place per book, chapters counted from its start.
+	authed("GET /bask/books", s.books)
+	authed("GET /bask/books/listening", s.listening)
+	authed("GET /bask/books/{key}", s.book)
+	authed("PUT /bask/books/{key}/place", s.saveBookPlace)
+
 	authed("GET /library/sections", s.sections)
 	authed("GET /library/sections/{id}/all", s.sectionAll)
 	// Both methods: the programs that manage a library use GET, and Plex's
@@ -393,6 +399,7 @@ func (s *Server) sections(w http.ResponseWriter, r *http.Request) {
 			Language:  "en-US",
 			UUID:      s.MachineID + "-" + strconv.FormatInt(sec.ID, 10),
 			UpdatedAt: millisOf(sec.UpdatedAt),
+			Books:     sec.Kind == domain.SectionAudiobooks,
 		}
 		for _, root := range sec.Roots {
 			e.Location = append(e.Location, location{ID: sec.ID, Path: root})
@@ -410,7 +417,7 @@ func sectionType(kind domain.SectionKind) string {
 	switch kind {
 	case domain.SectionShows:
 		return "show"
-	case domain.SectionMusic:
+	case domain.SectionMusic, domain.SectionAudiobooks:
 		return "artist"
 	case domain.SectionPhotos:
 		return "photo"

@@ -225,7 +225,7 @@ func collectionType(kind domain.SectionKind) string {
 	switch kind {
 	case domain.SectionShows:
 		return "tvshows"
-	case domain.SectionMusic:
+	case domain.SectionMusic, domain.SectionAudiobooks:
 		return "music"
 	case domain.SectionPhotos:
 		return "homevideos"

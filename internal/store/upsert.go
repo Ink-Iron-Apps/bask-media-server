@@ -109,6 +109,13 @@ type Found struct {
 	// Streams are the pictures and sound inside the file. Nil means nobody
 	// looked, which leaves what is known alone.
 	Streams []domain.Stream
+
+	// Book is set for a file of an audiobook: which book, and what is known
+	// about it. BookChapters are the whole book's chapters, counted from its
+	// beginning, where something beside the files lists them.
+	Book         *domain.Book
+	BookChapters []domain.Chapter
+	BookTags     []string
 }
 
 // Writer applies scan results in batches inside one transaction.
@@ -128,6 +135,7 @@ type Writer struct {
 	parents map[string]int64 // show/season cache, reset per batch — see note in Add
 	now     time.Time
 	seen    map[string]struct{}
+	books   map[string]int64 // audiobooks already written by this scan
 }
 
 // NewWriter starts a batched writer. batch of 0 means the default of 500,
@@ -143,6 +151,7 @@ func (d *DB) NewWriter(batch int) *Writer {
 		parents: make(map[string]int64),
 		now:     time.Now().UTC(),
 		seen:    make(map[string]struct{}),
+		books:   make(map[string]int64),
 	}
 }
 
@@ -229,6 +238,14 @@ func (w *Writer) add(ctx context.Context, f Found) error {
 		}
 		spec.parentID, spec.index = &seasonID, f.EpisodeNum
 	case domain.KindTrack:
+		if f.Book != nil {
+			bookID, err := w.ensureBook(ctx, f)
+			if err != nil {
+				return err
+			}
+			spec.parentID, spec.index, spec.disc, spec.year = &bookID, f.TrackNum, f.Disc, 0
+			break
+		}
 		// An artist with no picture of their own shows one of their covers,
 		// which is what every music client does when an agent has no artist
 		// art: a library whose top level is a wall of blank squares is a
@@ -376,6 +393,11 @@ func (w *Writer) applyChapters(ctx context.Context, itemID int64, f Found) error
 	}
 	if err := replaceChaptersTx(ctx, w.tx, itemID, chapters); err != nil {
 		return err
+	}
+	if f.Book != nil {
+		// A chapter called "Opening Credits" is part of a book. Nobody wants
+		// a button to skip it.
+		return nil
 	}
 	return replaceMarkersTx(ctx, w.tx, itemID, domain.SourceChapter, markers.FromChapters(chapters))
 }

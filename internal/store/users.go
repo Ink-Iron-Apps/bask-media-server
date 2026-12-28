@@ -303,8 +303,31 @@ func (d *DB) unscoped() *DB {
 // The view count increments only on the transition into watched, so scrubbing
 // back and forth across the threshold does not inflate it, and an item that
 // was already watched stays watched when a viewer dips back in.
+//
+// A file of an audiobook also moves the place kept in the book, which is the
+// one anybody goes back to. See books.go.
 func (d *DB) SaveProgress(ctx context.Context, p domain.Progress) error {
+	part, err := d.bookPart(ctx, p.ItemID)
+	if err != nil {
+		return err
+	}
 	watched := p.Watched || domain.Finished(p.Offset, p.Duration)
+	if part.isBook {
+		if p.Duration <= 0 {
+			p.Duration = part.total
+		}
+		watched = p.Watched || domain.BookFinished(p.Offset, p.Duration)
+	}
+	if err := d.saveProgress(ctx, p, watched); err != nil {
+		return err
+	}
+	if whole, moved := part.inBook(p); moved {
+		return d.saveProgress(ctx, whole, domain.BookFinished(whole.Offset, whole.Duration))
+	}
+	return nil
+}
+
+func (d *DB) saveProgress(ctx context.Context, p domain.Progress, watched bool) error {
 
 	var (
 		wasWatched bool
@@ -395,6 +418,9 @@ func (d *DB) Progress(ctx context.Context, userID int64, itemIDs []int64) (map[i
 
 // ContinueWatching lists what a user has started and not finished, newest
 // first: the row every client opens on.
+//
+// Audiobooks are left out. Every file of one that was stopped in the middle
+// would be a row here, and [DB.Listening] has the one row that is wanted.
 func (d *DB) ContinueWatching(ctx context.Context, userID int64, limit int) ([]domain.Item, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 20
@@ -403,7 +429,8 @@ func (d *DB) ContinueWatching(ctx context.Context, userID int64, limit int) ([]d
 	rows, err := d.sql.QueryContext(ctx,
 		`SELECT `+prefixed("i", itemColumns)+`
 		   FROM progress p JOIN items i ON i.id = p.item_id
-		  WHERE p.user_id = ? AND p.watched = 0 AND p.offset_ms > 0`+only+`
+		  WHERE p.user_id = ? AND p.watched = 0 AND p.offset_ms > 0
+		    AND i.section_id NOT IN (SELECT id FROM sections WHERE kind = 'audiobooks')`+only+`
 		  ORDER BY p.updated_at DESC LIMIT ?`,
 		append([]any{userID}, append(scope, limit)...)...)
 	if err != nil {

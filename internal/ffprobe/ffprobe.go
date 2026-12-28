@@ -94,6 +94,10 @@ type Tags struct {
 	Date        string
 	Genre       string
 
+	// Composer is who reads an audiobook: there is no tag for a narrator, and
+	// this is where every tool that writes one puts the name.
+	Composer string
+
 	// Track and Disc are numbers, read out of the "3/12" form the tags are
 	// routinely written in.
 	Track int
@@ -171,6 +175,7 @@ type probeOutput struct {
 			Album       string `json:"album"`
 			Date        string `json:"date"`
 			Genre       string `json:"genre"`
+			Composer    string `json:"composer"`
 			Track       string `json:"track"`
 			Disc        string `json:"disc"`
 		} `json:"tags"`
@@ -236,7 +241,7 @@ func (p *Prober) Probe(ctx context.Context, path string) (Info, error) {
 	cmd := exec.CommandContext(ctx, p.Path,
 		"-v", "error",
 		"-show_entries",
-		"format=duration,bit_rate:format_tags=title,artist,album,album_artist,date,genre,track,disc:"+
+		"format=duration,bit_rate:format_tags=title,artist,album,album_artist,date,genre,composer,track,disc:"+
 			"stream=index,codec_type,codec_name,profile,width,height,channels,bit_rate,"+
 			"channel_layout,color_transfer,color_primaries,pix_fmt,avg_frame_rate:"+
 			"stream_tags=language,title:stream_disposition=default,forced,hearing_impaired",
@@ -274,6 +279,7 @@ func (p *Prober) Probe(ctx context.Context, path string) (Info, error) {
 			Album:       parsed.Format.Tags.Album,
 			Date:        parsed.Format.Tags.Date,
 			Genre:       parsed.Format.Tags.Genre,
+			Composer:    parsed.Format.Tags.Composer,
 			Track:       leadingNumber(parsed.Format.Tags.Track),
 			Disc:        leadingNumber(parsed.Format.Tags.Disc),
 		},

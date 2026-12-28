@@ -117,6 +117,10 @@ type found struct {
 	// is decided once per album rather than once per track.
 	cover       string
 	artistCover string
+
+	// book is set for a file in an audiobook library: which book it is part
+	// of and where it comes in it.
+	book *BookFile
 }
 
 // Section scans one library and prunes anything that has vanished from disk.
@@ -254,6 +258,8 @@ func (s *Scanner) walk(ctx context.Context, section domain.Section, places []Pla
 	subtitles := map[string][]string{}
 	// The same for folder images, which is how an album's cover is found.
 	covers := map[string]string{}
+	// And for what the files beside a book say about it.
+	details := map[string]*BookDetails{}
 
 	if places == nil {
 		for _, root := range section.Roots {
@@ -264,7 +270,7 @@ func (s *Scanner) walk(ctx context.Context, section domain.Section, places []Pla
 		// The parsers measure a path against the library root, so a folder
 		// scanned on its own still has to carry the root it is under.
 		root := place.Root
-		if section.Kind == domain.SectionMusic && place.Dir != root {
+		if (section.Kind == domain.SectionMusic || section.Kind == domain.SectionAudiobooks) && place.Dir != root {
 			// The artist's picture is one level above the album, which a
 			// walk that starts at the album never enters.
 			above := filepath.Dir(place.Dir)
@@ -299,6 +305,9 @@ func (s *Scanner) walk(ctx context.Context, section domain.Section, places []Pla
 					subtitles[path] = subtitlesIn(path)
 				case domain.SectionMusic:
 					covers[path] = coverIn(path)
+				case domain.SectionAudiobooks:
+					covers[path] = coverIn(path)
+					details[path] = bookDetailsIn(path)
 				}
 				return nil
 			}
@@ -362,6 +371,14 @@ func (s *Scanner) walk(ctx context.Context, section domain.Section, places []Pla
 				album := albumDirOf(filepath.Dir(path))
 				f.cover = covers[album]
 				f.artistCover = covers[filepath.Dir(album)]
+			case domain.SectionAudiobooks:
+				f.kind = domain.KindTrack
+				folder := albumDirOf(filepath.Dir(path))
+				book := ParseBook(root, path, details[folder])
+				f.book = &book
+				if withinRoot(root, folder) && !book.Single {
+					f.cover = covers[folder]
+				}
 			case domain.SectionPhotos:
 				f.kind = domain.KindPhoto
 			default:
@@ -387,7 +404,7 @@ func (s *Scanner) wanted(kind domain.SectionKind, path string) bool {
 	switch kind {
 	case domain.SectionMovies, domain.SectionShows:
 		return IsMedia(path)
-	case domain.SectionMusic:
+	case domain.SectionMusic, domain.SectionAudiobooks:
 		return IsAudio(path)
 	case domain.SectionPhotos:
 		return IsImage(path)
@@ -421,6 +438,9 @@ func albumDirOf(dir string) string {
 func (s *Scanner) toFound(ctx context.Context, section domain.Section, f found) (store.Found, bool) {
 	switch f.kind {
 	case domain.KindTrack:
+		if f.book != nil {
+			return s.bookFound(ctx, section, f)
+		}
 		return s.trackFound(ctx, section, f)
 	case domain.KindPhoto:
 		return s.photoFound(section, f)
@@ -660,7 +680,12 @@ func (s *Scanner) adopt(path string) string {
 
 // embedded pulls the cover out of a music file, once per folder.
 func (s *Scanner) embedded(trackPath string) string {
-	folder := albumDirOf(filepath.Dir(trackPath))
+	return s.embeddedIn(trackPath, albumDirOf(filepath.Dir(trackPath)))
+}
+
+// embeddedIn is the same for a file that is not sharing its cover with the
+// rest of its folder, remembered under whatever does share it.
+func (s *Scanner) embeddedIn(trackPath, folder string) string {
 	if key, found := s.remembered("embedded:" + folder); found {
 		return key
 	}

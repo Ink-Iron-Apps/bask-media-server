@@ -480,7 +480,7 @@ views.libraries = async function (main) {
         el('thead', {}, el('tr', {}, ['Library', 'Holds', 'Contents', 'Last scanned', ''].map(
           (h, i) => el('th', { class: i === 4 ? 'right' : '', text: h })))),
         el('tbody', {}, rows)))
-      : el('div', { class: 'card' }, el('p', { class: 'muted', text: 'No libraries yet. Add the folder your films, shows, music or photographs are in.' })),
+      : el('div', { class: 'card' }, el('p', { class: 'muted', text: 'No libraries yet. Add the folder your films, shows, music, audiobooks or photographs are in.' })),
     addSectionCard(),
   );
 };
@@ -500,6 +500,8 @@ function contents(sec) {
       return count(sec.items, 'show') + ' · ' + count(sec.leaves, 'episode');
     case 'music':
       return count(sec.items, 'artist') + ' · ' + count(sec.leaves, 'track');
+    case 'audiobooks':
+      return count(sec.items, 'author') + ' · ' + count(sec.leaves, 'file');
     case 'photos':
       return count(sec.items, 'album') + ' · ' + count(sec.leaves, 'photograph');
     default:
@@ -513,6 +515,7 @@ function addSectionCard() {
     el('option', { value: 'movies', text: 'Movies' }),
     el('option', { value: 'shows', text: 'TV shows' }),
     el('option', { value: 'music', text: 'Music' }),
+    el('option', { value: 'audiobooks', text: 'Audiobooks' }),
     el('option', { value: 'photos', text: 'Photos' }));
   const root = el('input', { id: 'new-root', placeholder: '/mnt/media/Movies', spellcheck: 'false' });
   const picker = el('div', {});
@@ -628,7 +631,7 @@ function editSection(sec) {
   const enrich = toggle('enrich', 'Fetch titles, summaries and artwork', settings.enrich,
     'Off for a library no catalogue knows — home videos, recordings, anything whose names are not a catalogue\u2019s names.');
   const people = toggle('people', 'Fetch cast and crew', settings.people,
-    'The expensive half: a request per title on top of the match. Never asked for music or photographs.');
+    'The expensive half: a request per title on top of the match. Never asked for music, audiobooks or photographs.');
   const markers = toggle('markers', 'Look for intros and credits', settings.markers,
     'Reads the audio of every episode, which is the slowest thing this server does. Off for a library of films \u2014 there is nothing to skip into.');
 
