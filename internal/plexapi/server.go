@@ -156,6 +156,7 @@ func (s *Server) Handler() http.Handler {
 	// Every episode of a show in one list, with the specials where they
 	// belong. This is what a client walks to play a series through.
 	authed("GET /library/metadata/{key}/allLeaves", s.allLeaves)
+	authed("GET /library/metadata/{key}/grandchildren", s.grandchildren)
 	authed("GET /library/metadata/{key}/extras", s.extrasOf)
 	// Subtitles from a provider: offered by GET, fetched by PUT, which is
 	// Plex's own arrangement and the one Bask already speaks.
@@ -191,9 +192,22 @@ func (s *Server) Handler() http.Handler {
 	authed("PUT /:/rate", s.rate)
 	authed("GET /:/rate", s.rate)
 
-	authed("GET /hubs/search", s.search)
+	authed("GET /hubs/search", s.searchHubs)
+	authed("GET /library/search", s.searchResults)
 	authed("GET /search", s.search)
+	// The home screen, a library's own, and the lists behind their rows.
 	authed("GET /hubs", s.hubs)
+	authed("GET /hubs/sections/{id}", s.sectionHubs)
+	authed("GET /hubs/home/continueWatching", s.continueItems)
+	authed("GET /hubs/continueWatching/items", s.continueItems)
+	authed("GET /hubs/sections/{id}/continueWatching/items", s.continueItems)
+	authed("GET /hubs/home/onDeck", s.onDeckItems)
+	authed("GET /library/onDeck", s.onDeckItems)
+	authed("GET /hubs/home/recentlyAdded", s.recentItems)
+	authed("GET /library/recentlyAdded", s.recentItems)
+	authed("GET /hubs/metadata/{key}/related", s.relatedHubs)
+	authed("GET /library/metadata/{key}/related", s.relatedHubs)
+	authed("GET /library/all", s.everything)
 	authed("GET /:/timeline", s.timeline)
 	authed("GET /:/scrobble", s.scrobble)
 	authed("GET /:/unscrobble", s.unscrobble)
@@ -444,6 +458,16 @@ func (s *Server) sectionAll(w http.ResponseWriter, r *http.Request) {
 
 	kind := section.Kind.TopKind()
 	viewGroup := string(kind)
+	if want, nested := nestedWanted(r, kind); nested {
+		want.Section = id
+		items, total, err := s.db(r.Context()).Inside(r.Context(), want)
+		if err != nil {
+			s.fail(w, "list items", err)
+			return
+		}
+		s.list(w, r, section.Title, items, total)
+		return
+	}
 
 	page := pageFrom(r)
 	page.Genres = genresWanted(r)
@@ -631,24 +655,6 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	out := container{Identifier: "com.plexapp.plugins.library", TotalSize: total}
 	s.appendItems(r.Context(), &out, nil, items, extrasFrom(r))
-	write(w, r, out)
-}
-
-// hubs is the home screen: for now, Continue Watching only.
-//
-// Plex's home is a list of hubs, each with its own key and items. One real hub
-// beats an empty response, and the shape is what matters for the client — more
-// rows (Recently Added, On Deck per section) slot into the same structure.
-func (s *Server) hubs(w http.ResponseWriter, r *http.Request) {
-	user := userFrom(r.Context())
-	items, err := s.db(r.Context()).ContinueWatching(r.Context(), user.ID, 20)
-	if err != nil {
-		s.fail(w, "continue watching", err)
-		return
-	}
-	out := container{Identifier: "com.plexapp.plugins.library"}
-	s.appendItems(r.Context(), &out, nil, items, extrasFrom(r))
-	out.Title1 = "Continue Watching"
 	write(w, r, out)
 }
 
@@ -1103,6 +1109,7 @@ func (s *Server) appendItems(ctx context.Context, out *container, section *domai
 type related struct {
 	parents map[int64]domain.Item
 	counts  map[int64]int
+	leaves  map[int64]store.Leaves
 }
 
 func (r related) parent(id *int64) (domain.Item, bool) {
@@ -1165,6 +1172,13 @@ func (s *Server) relatives(ctx context.Context, items []domain.Item, ids []int64
 		} else {
 			s.logger().Warn("could not count children", "error", err)
 		}
+		if user := userFrom(ctx); user != nil {
+			if leaves, err := s.db(ctx).LeafCounts(ctx, user.ID, containers); err == nil {
+				out.leaves = leaves
+			} else {
+				s.logger().Warn("could not count what was watched", "error", err)
+			}
+		}
 	}
 	return out
 }
@@ -1201,6 +1215,14 @@ func (s *Server) renderItem(
 	}
 	if n := rel.counts[it.ID]; n > 0 {
 		e.ChildCount = n
+	}
+	if leaves := rel.leaves[it.ID]; leaves.All > 0 {
+		// Said even when it is none: a client that is not told how many were
+		// watched has nothing to draw the mark from.
+		e.LeafCount, e.ViewedLeafCount = leaves.All, &leaves.Seen
+	}
+	if it.ProviderID != "" && (it.Kind == domain.KindMovie || it.Kind == domain.KindShow || it.Kind == domain.KindEpisode) {
+		e.Guids = []guid{{ID: "tmdb://" + it.ProviderID}}
 	}
 	// No ids: Plex's tag ids are its own, and the only thing a client does
 	// with one here is put it in the filter, which takes the name. The
@@ -1261,6 +1283,8 @@ func (s *Server) renderItem(
 	}
 	if !it.TakenAt.IsZero() {
 		e.OriginallyAvailableAt = it.TakenAt.Format("2006-01-02")
+	} else if !it.Aired.IsZero() {
+		e.OriginallyAvailableAt = it.Aired.UTC().Format("2006-01-02")
 	}
 
 	if parent, found := rel.parent(it.ParentID); found {
@@ -1275,6 +1299,7 @@ func (s *Server) renderItem(
 		}
 		if grand, found := rel.parent(parent.ParentID); found {
 			e.GrandparentRatingKey = strconv.FormatInt(grand.ID, 10)
+			e.GrandparentKey = keyFor(grand.ID)
 			e.GrandparentTitle = grand.Title
 			if grand.PosterKey != "" {
 				e.GrandparentThumb = keyFor(grand.ID) + "/thumb"

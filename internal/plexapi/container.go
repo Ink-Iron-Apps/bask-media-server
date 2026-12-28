@@ -76,6 +76,10 @@ type container struct {
 	// a Directory there, which is what the Elem field on entry says.
 	Directory []entry `xml:"-" json:"Directory,omitempty"`
 	Metadata  []entry `xml:"-" json:"Metadata,omitempty"`
+
+	// Hub is the rows of a home screen, and SearchResult what a search found.
+	Hub          []hub   `xml:"-" json:"Hub,omitempty"`
+	SearchResult []found `xml:"-" json:"SearchResult,omitempty"`
 }
 
 // entry is one row inside a container: a section, a show, a season, a movie or
@@ -147,6 +151,7 @@ type entry struct {
 	Art              string `xml:"art,attr,omitempty" json:"art,omitempty"`
 	ParentTitle      string `xml:"parentTitle,attr,omitempty" json:"parentTitle,omitempty"`
 	GrandparentTitle string `xml:"grandparentTitle,attr,omitempty" json:"grandparentTitle,omitempty"`
+	GrandparentKey   string `xml:"grandparentKey,attr,omitempty" json:"grandparentKey,omitempty"`
 	ParentKey        string `xml:"parentKey,attr,omitempty" json:"parentKey,omitempty"`
 	ParentThumb      string `xml:"parentThumb,attr,omitempty" json:"parentThumb,omitempty"`
 	GrandparentThumb string `xml:"grandparentThumb,attr,omitempty" json:"grandparentThumb,omitempty"`
@@ -163,6 +168,7 @@ type entry struct {
 	LibrarySectionID      int64  `xml:"librarySectionID,attr,omitempty" json:"librarySectionID,omitempty"`
 	LibrarySectionTitle   string `xml:"librarySectionTitle,attr,omitempty" json:"librarySectionTitle,omitempty"`
 	LeafCount             int    `xml:"leafCount,attr,omitempty" json:"leafCount,omitempty"`
+	ViewedLeafCount       *int   `xml:"viewedLeafCount,attr,omitempty" json:"viewedLeafCount,omitempty"`
 	ChildCount            int    `xml:"childCount,attr,omitempty" json:"childCount,omitempty"`
 
 	// PlaylistKind is Plex's playlistType, which a client's playlist shelf
@@ -175,6 +181,9 @@ type entry struct {
 	// collection that fills itself. Sent either way, because a client that
 	// reads no value at all treats some lists as unopenable.
 	Smart bool `xml:"smart,attr" json:"smart"`
+
+	// Guids is this in somebody else's catalogue, where GUID is its name here.
+	Guids []guid `xml:"Guid" json:"Guid,omitempty"`
 
 	// PlaylistItemID identifies one line of a playlist rather than the thing
 	// on it, because the same track twice is two lines and a client removing
@@ -438,13 +447,28 @@ func encodeXML(w http.ResponseWriter, c container) error {
 	}
 	for _, group := range [][]entry{c.Directory, c.Metadata} {
 		for _, e := range group {
-			name := e.Elem
-			if name == "" {
-				name = "Directory"
-			}
-			if err := enc.EncodeElement(e, xml.StartElement{Name: xml.Name{Local: name}}); err != nil {
+			if err := enc.EncodeElement(e, xml.StartElement{Name: xml.Name{Local: elementName(e)}}); err != nil {
 				return err
 			}
+		}
+	}
+	for _, row := range c.Hub {
+		if err := enc.EncodeElement(row, xml.StartElement{Name: xml.Name{Local: "Hub"}}); err != nil {
+			return err
+		}
+	}
+	for _, one := range c.SearchResult {
+		result := xml.StartElement{Name: xml.Name{Local: "SearchResult"}, Attr: []xml.Attr{{
+			Name: xml.Name{Local: "score"}, Value: strconv.FormatFloat(one.Score, 'f', 3, 64),
+		}}}
+		if err := enc.EncodeToken(result); err != nil {
+			return err
+		}
+		if err := enc.EncodeElement(one.Metadata, xml.StartElement{Name: xml.Name{Local: elementName(one.Metadata)}}); err != nil {
+			return err
+		}
+		if err := enc.EncodeToken(result.End()); err != nil {
+			return err
 		}
 	}
 	if err := enc.EncodeToken(start.End()); err != nil {
@@ -535,3 +559,8 @@ func millisOf(t time.Time) int64 {
 }
 
 func keyFor(id int64) string { return fmt.Sprintf("/library/metadata/%d", id) }
+
+// guid is a thing's id in a catalogue such as TMDB's.
+type guid struct {
+	ID string `xml:"id,attr" json:"id"`
+}

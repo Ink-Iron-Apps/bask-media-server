@@ -307,11 +307,19 @@ func TestProgressRoundTripsAndWatchedSticks(t *testing.T) {
 func TestSearchFindsAcrossSections(t *testing.T) {
 	srv, token, _ := library(t)
 
-	mc := get(t, srv, token, "/hubs/search?query=martian")
-
-	items, _ := mc["Metadata"].([]any)
-	if len(items) != 1 {
-		t.Fatalf("got %d hits, want 1", len(items))
+	rows, _ := get(t, srv, token, "/hubs/search?query=martian")["Hub"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["type"] != "movie" {
+		t.Fatalf("rows are %v", rows)
+	}
+	if none, _ := get(t, srv, token, "/hubs/search?query=martian&searchTypes=tv")["Hub"].([]any); len(none) != 0 {
+		t.Errorf("a film among the shows: %v", none)
+	}
+	found, _ := get(t, srv, token, "/library/search?query=martian&searchTypes=movies,tv")["SearchResult"].([]any)
+	if len(found) != 1 || found[0].(map[string]any)["Metadata"].(map[string]any)["title"] != "The Martian" {
+		t.Errorf("found %v", found)
+	}
+	if flat, _ := get(t, srv, token, "/search?query=martian")["Metadata"].([]any); len(flat) != 1 {
+		t.Errorf("the older search found %v", flat)
 	}
 }
 
