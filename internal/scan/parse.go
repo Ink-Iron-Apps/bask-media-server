@@ -241,12 +241,23 @@ func ParseEpisode(root, path string) (Episode, bool) {
 		return Episode{}, false
 	}
 
-	ep.Title = episodeTitle(base)
-	if ep.Title == "" {
-		ep.Title = "Episode " + strconv.Itoa(ep.Number)
-	}
+	ep.Title = episodeName(base, ep.Number)
 	return ep, true
 }
+
+// episodeName is an episode's title, or its number where the file has none.
+func episodeName(base string, number int) string {
+	if title := episodeTitle(base); title != "" {
+		return title
+	}
+	return "Episode " + strconv.Itoa(number)
+}
+
+// releaseJunk is where a release's own description begins: how the picture
+// was made, from its resolution or its source on. The words that are also
+// ordinary ones ("proper", "web") only count in the company of the others.
+var releaseJunk = regexp.MustCompile(`(?:^|[ (\[-])(?:(?:PROPER|REPACK\d?|RERIP|INTERNAL|iNTERNAL|EXTENDED|UNCUT|AMZN|NF|DSNP|HULU|HMAX|MAX|ATVP|PCOK|PMTP|MULTI|DUAL|HDR|HEVC|WEB)[ -]+)*` +
+	`(?:(?i:\d{3,4}[pi]|[xh][ -]?26[45]|web-?dl|web-?rip|blu-?ray|b[dr]rip|dvdrip|[hsp]dtv|xvid|divx|10bit)|HEVC|AV1|REMUX|DVD)(?:[^\pL\d]|$)`)
 
 // episodeTitle takes what follows the episode marker, which is where both
 // Bask's downloader ("S01E01 - Part 1") and the usual renamers put it.
@@ -258,7 +269,11 @@ func episodeTitle(base string) string {
 	if loc == nil {
 		return ""
 	}
-	return cleanTitle(base[loc[1]:])
+	title := cleanTitle(base[loc[1]:])
+	if junk := releaseJunk.FindStringIndex(title); junk != nil {
+		title = strings.TrimRight(title[:junk[0]], " -([")
+	}
+	return title
 }
 
 var separators = strings.NewReplacer(".", " ", "_", " ")

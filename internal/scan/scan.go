@@ -147,6 +147,18 @@ func (s *Scanner) run(ctx context.Context, section domain.Section, places []Plac
 		log = slog.Default()
 	}
 
+	if section.Kind == domain.SectionShows {
+		renamed, err := s.DB.RenameScanned(ctx, section.ID, func(path string, number int) string {
+			return episodeName(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), number)
+		})
+		if err != nil {
+			return Result{}, err
+		}
+		if renamed > 0 {
+			log.Info("read episode names again", "section", section.Title, "renamed", renamed)
+		}
+	}
+
 	// Bounded both ways: the walker blocks when the probers are behind, the
 	// writer blocks when nothing has been probed. A library cannot outrun the
 	// pipeline into memory.

@@ -756,10 +756,9 @@ func (d *DB) PrunePathsWithin(ctx context.Context, sectionID int64, keep map[str
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	if len(stale) == 0 {
-		return 0, nil
-	}
 
+	// Goes on with nothing missing: a file that moved to another item leaves
+	// the one it was in empty.
 	const chunk = 200
 	for start := 0; start < len(stale); start += chunk {
 		end := min(start+chunk, len(stale))

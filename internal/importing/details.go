@@ -68,7 +68,8 @@ func (in *importer) details(ctx context.Context, _ []directory) error {
 // toDescribe is what to ask about, in the other server's keys, and the item each one is.
 //
 // Films and series are always asked about, because a cast may still be missing
-// its photographs. The rest are many, so only the ones with a gap.
+// its photographs, and so are episodes, because a file seldom has the whole
+// title. The rest only where there is a gap.
 func (in *importer) toDescribe(ctx context.Context) ([]string, map[string]domain.Item, error) {
 	ids := make([]int64, 0, len(in.items))
 	for _, id := range in.items {
@@ -95,8 +96,8 @@ func (in *importer) toDescribe(ctx context.Context) ([]string, map[string]domain
 			continue
 		}
 		switch item.Kind {
-		case domain.KindMovie, domain.KindShow:
-		case domain.KindSeason, domain.KindEpisode, domain.KindArtist, domain.KindAlbum:
+		case domain.KindMovie, domain.KindShow, domain.KindEpisode:
+		case domain.KindSeason, domain.KindArtist, domain.KindAlbum:
 			if item.PosterKey != "" && item.Summary != "" {
 				continue
 			}
@@ -240,6 +241,12 @@ func (in *importer) fill(ctx context.Context, item domain.Item, r row, poster, b
 			return err
 		}
 		in.result.Described++
+	}
+	switch item.Kind {
+	case domain.KindMovie, domain.KindShow, domain.KindEpisode:
+		if err := in.DB.SetTitle(ctx, item, strings.TrimSpace(r.Title), r.Year); err != nil {
+			return err
+		}
 	}
 	// Some tools write a score or a source into this field to draw it on a
 	// poster. Only something that is a rating is taken for one.
