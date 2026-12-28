@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle(pattern, s.authenticate(h))
 	}
 
+	mux.HandleFunc("POST /bask/session", s.startSession)
 	authed("GET /bask/settings", s.clientSettings)
 	authed("PUT /bask/settings", s.saveClientSettings)
 	authed("GET /bask/devices", s.devices)

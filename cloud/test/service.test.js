@@ -299,6 +299,20 @@ describe("invitations", () => {
     expect(stolen.status).toBe(403);
   });
 
+  it("lets the server itself invite, but not another server", async () => {
+    const rae = await account("rae@example.com");
+    const house = await server(rae.token);
+    const other = await server(rae.token, "Another");
+    const body = { email: "sam@example.com" };
+    const path = `/servers/${house.id}/invitations`;
+    const made = await call("POST", path, { body, token: house.secret });
+    expect(made.status).toBe(201);
+    expect(made.body.invitation.link).toBe(
+      "https://account.example/invite/" + made.body.invitation.code,
+    );
+    expect((await call("POST", path, { body, token: other.secret })).status).toBe(404);
+  });
+
   it("spends an invitation on acceptance", async () => {
     const rae = await account("rae@example.com");
     const sam = await account("sam@example.com");
@@ -620,6 +634,60 @@ describe("the pages", () => {
     expect(made.cookie).toBeTruthy();
     return made.cookie.split(";")[0];
   }
+
+  async function invitation(email) {
+    const rae = await account("rae@example.com");
+    const house = await server(rae.token, "Riley's <films>");
+    const made = await call("POST", `/servers/${house.id}/invitations`, {
+      body: { email },
+      token: house.secret,
+    });
+    return made.body.invitation.code;
+  }
+
+  it("takes somebody from an invitation to the server in one form", async () => {
+    const code = await invitation("mum@example.com");
+    const opened = await visit("GET", "/invite/" + code, { site: "cross-site" });
+    expect(opened.status).toBe(200);
+    expect(opened.text).toContain("mum@example.com");
+    expect(opened.text).not.toContain("<films>");
+
+    const fields = { code, name: "Mum", password: "a-long-enough-password" };
+    const joined = await visit("POST", "/web/invite/sign-up", { fields });
+    expect(joined.status).toBe(200);
+    expect(joined.text).toContain("is ready");
+    const cookie = joined.cookie.split(";")[0];
+    expect((await visit("GET", "/servers", { cookie })).text).toContain("shared with you");
+
+    expect((await visit("GET", "/invite/" + code)).status).toBe(409);
+  });
+
+  it("accepts with an account that already exists, and only with its password", async () => {
+    const code = await invitation("mum@example.com");
+    await signedIn("mum@example.com");
+    const taken = await visit("POST", "/web/invite/sign-up", {
+      fields: { code, password: "another-long-password" },
+    });
+    expect(taken.status).toBe(409);
+    expect(taken.cookie).toBeNull();
+    expect(taken.text).toContain('action="/web/invite/sign-in"');
+
+    const wrong = await visit("POST", "/web/invite/sign-in", { fields: { code, password: "no" } });
+    expect(wrong.status).toBe(401);
+    const right = await visit("POST", "/web/invite/sign-in", {
+      fields: { code, password: "a-long-enough-password" },
+    });
+    expect(right.status).toBe(200);
+  });
+
+  it("will not accept as whoever happens to be signed in", async () => {
+    const code = await invitation("mum@example.com");
+    const cookie = await signedIn("mal@example.com");
+    const opened = await visit("GET", "/invite/" + code, { cookie });
+    expect(opened.text).not.toContain('action="/web/invite/accept"');
+    const tried = await visit("POST", "/web/invite/accept", { cookie, fields: { code } });
+    expect(tried.status).toBe(403);
+  });
 
   it("offers a sign-in form to a stranger", async () => {
     const home = await visit("GET", "/");

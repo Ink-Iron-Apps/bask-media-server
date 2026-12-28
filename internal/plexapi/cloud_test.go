@@ -348,3 +348,91 @@ func TestACloudAccountSeesOnlyTheLibrariesItWasGranted(t *testing.T) {
 		t.Fatalf("listed %d libraries, want 1: %s", len(listed), got.Body.String())
 	}
 }
+
+// exchange swaps an assertion for a token the way Bask does.
+func (h *cloudHarness) exchange(t *testing.T, assertion string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/bask/session", nil)
+	req.Header.Set(plexapi.AssertionHeader, assertion)
+	req.Header.Set("X-Plex-Device-Name", "Living room")
+	rec := httptest.NewRecorder()
+	h.server.Handler().ServeHTTP(rec, req)
+	var body struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	return rec.Code, body.Token
+}
+
+func TestAnInvitedAccountSignsInOnceAndSeesOnlyItsLibraries(t *testing.T) {
+	h := linkedLibrary(t)
+	ctx := context.Background()
+	sections, err := h.db.Sections(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.SaveInvite(ctx, "Rae@Example.com", []int64{sections[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertion := h.assertion(t, nil)
+	code, token := h.exchange(t, assertion)
+	if code != http.StatusOK || token == "" {
+		t.Fatalf("the exchange answered %d", code)
+	}
+	if code, _ := h.exchange(t, assertion); code != http.StatusUnauthorized {
+		t.Fatalf("a used assertion was exchanged again: %d", code)
+	}
+	// Many requests on the one token, which is the point of it.
+	for range 3 {
+		mc := get(t, h.server, token, "/library/sections")
+		if rows := mc["Directory"].([]any); len(rows) != 1 {
+			t.Fatalf("sees %d libraries, want the one chosen", len(rows))
+		}
+	}
+	if left, err := h.db.Invites(ctx); err != nil || len(left) != 0 {
+		t.Fatalf("the invitation was not spent: %v %v", left, err)
+	}
+
+	// Suspended: the token stops, and another assertion does not undo it.
+	user, err := h.db.UserForCloudSubject(ctx, "account-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.SetUserActive(ctx, user.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.ask("/library/sections", "X-Plex-Token", token); got.Code == http.StatusOK {
+		t.Fatal("a suspended account's token still works")
+	}
+	if code, _ := h.exchange(t, h.assertion(t, nil)); code != http.StatusForbidden {
+		t.Fatalf("a suspended account signed in again: %d", code)
+	}
+}
+
+func TestAnInvitationIsOnlyForTheAddressOnIt(t *testing.T) {
+	h := linkedLibrary(t)
+	if err := h.db.SaveInvite(context.Background(), "somebody@example.com", nil); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := h.exchange(t, h.assertion(t, nil)); code != http.StatusForbidden {
+		t.Fatalf("answered %d", code)
+	}
+}
+
+func TestAnInvitationToALibraryThatIsGoneIsNotOneToEverything(t *testing.T) {
+	h := linkedLibrary(t)
+	if err := h.db.SaveInvite(context.Background(), "rae@example.com", []int64{999}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := h.exchange(t, h.assertion(t, nil)); code != http.StatusForbidden {
+		t.Fatalf("answered %d", code)
+	}
+}
+
+func TestATokenCannotBeExchanged(t *testing.T) {
+	h := linkedLibrary(t)
+	if code, _ := h.exchange(t, h.token); code != http.StatusUnauthorized {
+		t.Fatalf("answered %d", code)
+	}
+}

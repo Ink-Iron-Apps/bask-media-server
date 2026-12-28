@@ -98,8 +98,8 @@ them in order and remembers which one answered.
 ## Inviting somebody
 
 ```
-POST /servers/{id}/invitations  {email}      (as the owner)
-  → {code}
+POST /servers/{id}/invitations  {email}      (as the owner, or as the server)
+  → {code, link}
 POST /invitations/{code}/accept              (as the invited account)
   → {membership}
 DELETE /servers/{id}/members/{account}       (as the owner)
@@ -111,8 +111,13 @@ list. Revoking it removes the membership, and the next assertion the invitee
 asks for is refused — but a client already holding a valid assertion keeps
 working until it expires, which is why assertions are short.
 
-**The invitation does not grant access to anything.** It makes the account
-known to the server. Which libraries that person then sees is the server
+The administrator makes one on the Users page of the server, ticking the
+libraries first. The server asks the service for the link with its own secret
+and keeps the libraries to itself. The link opens a page that creates the
+account, or signs in to one, and accepts in the same step.
+
+**The invitation itself does not grant access to anything.** It makes the
+account known to the server. Which libraries that person then sees is the server
 administrator's decision, set in the BMS admin interface with the same
 per-account library grants every local account has. The cloud never learns what
 is in anybody's library, and it is not consulted when a request is authorised.
@@ -220,10 +225,29 @@ can carry nothing else. The two cannot be confused: an assertion has two dots
 in it and a token this server issued has none. A server that has not been
 claimed ignores the header entirely and its own tokens are untouched.
 
+An assertion is good for one request, so a client does not browse with them.
+It presents one to
+
+```
+POST /bask/session      X-Bask-Assertion: <compact JWS>
+  → {token, username, machineIdentifier, name}
+```
+
+and holds an ordinary token of this server's from then on, listed on the Users
+page and revocable there. When that token is refused, the client asks the
+service for another assertion and exchanges it again, without asking the viewer
+anything. Suspending the account stops its tokens at once. Removing somebody
+at the service only stops new ones, so suspending or removing them on the
+server is how access is ended.
+
 ### Becoming a local account
 
 A verified `sub` is looked up in `users.cloud_subject`. The first time one
-turns up, an account is created for it — never an administrator, never active —
+turns up, an account is created for it. If this server made an invitation for
+that email address, the account is active at once with the libraries chosen
+then, and the invitation is spent.
+
+Otherwise the account is created waiting — never an administrator, never active —
 named from the assertion, and the request is refused with **403** rather than
 401: the identity is good, signing in again would not help, and a client told
 401 would loop asking the service for another assertion. The account appears on

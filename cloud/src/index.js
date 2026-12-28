@@ -55,6 +55,8 @@ useOperations({
   mintClaimToken,
   serversFor,
   approveCode,
+  invitationFor,
+  redeemInvitation,
   issueBrowser: (env, accountID) => issueClient(env, accountID, "browser"),
 });
 
@@ -652,8 +654,13 @@ async function serversFor(env, accountID) {
 /* ---------- invitations ---------- */
 
 async function invite(request, env, serverID) {
-  const owner = await ownerOf(request, env, serverID);
-  if (!owner) return fail(404, "no such server");
+  // The owner, or the server itself: the administrator chooses which libraries
+  // somebody gets on the server's own page, and that is where they are when
+  // they want the link.
+  const allowed =
+    (await ownerOf(request, env, serverID)) || (await serverFor(request, env, serverID));
+  if (!allowed) return fail(404, "no such server");
+  if (!(await limit(env, "invite:" + serverID))) return tooMany();
 
   const { value: body, error } = await readJSON(request);
   if (error) return error;
@@ -677,7 +684,7 @@ async function invite(request, env, serverID) {
       invitation: {
         code,
         email,
-        link: (env.PUBLIC_ORIGIN || "") + "/invite#" + code,
+        link: (env.PUBLIC_ORIGIN || "") + "/invite/" + code,
         expires_in: INVITATION_LIFETIME,
       },
     },
@@ -689,37 +696,52 @@ async function acceptInvitation(request, env, code) {
   const account = await accountFor(request, env);
   if (!account) return fail(401, "sign in first");
 
-  const digest = await hash(code);
+  const accepted = await redeemInvitation(env, account, code);
+  if (!accepted.ok) return fail(accepted.status, accepted.why);
+  return json({ membership: { server: accepted.server } }, 201);
+}
+
+/** invitationFor reads an invitation that can still be used, or says why not. */
+async function invitationFor(env, code) {
   const row = await env.DB.prepare(
-    `SELECT code_hash, server_id, email_folded, expires_at, accepted_at
-       FROM invitations WHERE code_hash = ?`,
+    `SELECT i.code_hash, i.server_id, i.email_folded, i.expires_at, i.accepted_at, s.name
+       FROM invitations i JOIN servers s ON s.id = i.server_id WHERE i.code_hash = ?`,
   )
-    .bind(digest)
+    .bind(await hash(code))
     .first();
-  if (!row) return fail(404, "that invitation is not one this service knows");
-  if (row.accepted_at) return fail(409, "that invitation has already been used");
-  if (row.expires_at < now()) return fail(410, "that invitation has expired");
+  const no = (status, why) => ({ ok: false, status, why });
+  if (!row) return no(404, "that invitation is not one this service knows");
+  if (row.accepted_at) return no(409, "that invitation has already been used");
+  if (row.expires_at < now()) return no(410, "that invitation has expired");
+  return {
+    ok: true,
+    digest: row.code_hash,
+    email: row.email_folded,
+    server: { id: row.server_id, name: row.name },
+  };
+}
+
+/** redeemInvitation makes this account a member, for the API and the page. */
+async function redeemInvitation(env, account, code) {
+  const invitation = await invitationFor(env, code);
+  if (!invitation.ok) return invitation;
   // Addressed to somebody. An invitation that anybody holding the link can
   // redeem is a link, and a link forwarded once is a stranger on the server.
-  if (row.email_folded !== foldEmail(account.email)) {
-    return fail(403, "that invitation was sent to a different address");
+  if (invitation.email !== foldEmail(account.email)) {
+    return { ok: false, status: 403, why: "that invitation was sent to a different address" };
   }
 
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO memberships (server_id, account_id, created_at) VALUES (?, ?, ?)
        ON CONFLICT(server_id, account_id) DO NOTHING`,
-    ).bind(row.server_id, account.id, now()),
+    ).bind(invitation.server.id, account.id, now()),
     env.DB.prepare(`UPDATE invitations SET accepted_at = ? WHERE code_hash = ?`).bind(
       now(),
-      digest,
+      invitation.digest,
     ),
   ]);
-
-  const server = await env.DB.prepare(`SELECT id, name FROM servers WHERE id = ?`)
-    .bind(row.server_id)
-    .first();
-  return json({ membership: { server } }, 201);
+  return { ok: true, server: invitation.server };
 }
 
 /**

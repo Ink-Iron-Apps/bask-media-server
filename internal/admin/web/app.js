@@ -1648,6 +1648,8 @@ function rulesCard(rules, vocabulary, libraries, label, turnHand) {
 views.users = async function (main) {
   const users = (await api('GET', '/users')) || [];
   const libraries = (await api('GET', '/sections')) || [];
+  const cloud = (await api('GET', '/cloud')) || {};
+  const invited = cloud.linked ? (await api('GET', '/cloud/invitations')) || [] : [];
 
   const rows = users.flatMap((user) => [el('tr', {},
     el('td', {}, el('strong', { text: user.username }), user.self ? el('span', { class: 'muted', text: ' (you)' }) : null),
@@ -1725,6 +1727,7 @@ views.users = async function (main) {
       el('thead', {}, el('tr', {}, ['Account', 'Can', 'Credentials', 'Added', ''].map(
         (h, i) => el('th', { class: i === 4 ? 'right' : '', text: h })))),
       el('tbody', {}, rows))),
+    inviteCard(cloud, libraries, invited),
     el('div', { class: 'card' },
       el('h2', { text: 'Add an account' }),
       el('label', { for: 'new-user', text: 'Name' }), name,
@@ -1744,12 +1747,76 @@ views.users = async function (main) {
     el('div', { id: 'secret' }));
 };
 
+// inviteCard shares this server with somebody who has, or is about to make, a
+// Bask account. The libraries are chosen here, before the link is made, so
+// accepting it is the last thing anybody has to do.
+function inviteCard(cloud, libraries, invited) {
+  if (!cloud.linked) {
+    return el('div', { class: 'card' },
+      el('h2', { text: 'Invite somebody' }),
+      el('p', { class: 'muted', text: 'To share this server with people in other homes, claim it with a Bask account under Settings first.' }));
+  }
+
+  const email = el('input', { id: 'invite-email', type: 'email', placeholder: 'their email address', autocomplete: 'off' });
+  const boxes = libraries.map((section) => {
+    const box = el('input', { type: 'checkbox', id: 'invite-' + section.id });
+    return { section, box };
+  });
+  const titles = (sections) => sections.length === 0
+    ? 'every library'
+    : sections.map((id) => (libraries.find((l) => l.id === id) || { title: 'a library that is gone' }).title).join(', ');
+
+  return el('div', { class: 'card' },
+    el('h2', { text: 'Invite somebody' }),
+    el('p', { class: 'muted', text: 'Makes a link for you to send them. They open it, choose a password, and sign in to Bask with that account on any device. This server appears there by itself.' }),
+    el('label', { for: 'invite-email', text: 'Email address' }), email,
+    el('p', { class: 'muted', text: 'What they can watch. You can change it later in the table above.' }),
+    el('div', { class: 'row wrap' },
+      boxes.map((b) => el('label', { class: 'check', for: b.box.id }, b.box, b.section.title))),
+    el('div', { class: 'row' }, el('button', {
+      class: 'primary',
+      text: 'Make a link',
+      on: {
+        click: async () => {
+          const sections = boxes.filter((b) => b.box.checked).map((b) => b.section.id);
+          if (!email.value.trim()) { toast('That needs an email address.', true); return; }
+          if (!sections.length) { toast('Tick at least one library.', true); return; }
+          try {
+            const made = await api('POST', '/cloud/invitations', { email: email.value.trim(), sections });
+            showSecret(made.link, 'Send this to ' + made.email + '. It works once, for that address only, and for seven days.',
+              'Their invitation');
+          } catch (err) { failed(err); }
+        },
+      },
+    })),
+    invited.length
+      ? el('table', {},
+        el('thead', {}, el('tr', {}, ['Invited, not signed in yet', 'Will see', 'When', ''].map((h) => el('th', { text: h })))),
+        el('tbody', {}, invited.map((invite) => el('tr', {},
+          el('td', { text: invite.email }),
+          el('td', { class: 'muted', text: titles(invite.sections || []) }),
+          el('td', { class: 'muted', text: when(invite.createdAt) }),
+          el('td', { class: 'right' }, el('button', {
+            text: 'Withdraw',
+            on: {
+              click: async () => {
+                try {
+                  await api('DELETE', '/cloud/invitations/' + encodeURIComponent(invite.email));
+                  toast('Withdrawn. If they still use the link, they wait here until you allow them.');
+                  render();
+                } catch (err) { failed(err); }
+              },
+            },
+          }))))))
+      : null);
+}
+
 // showSecret displays a token once, because once is all the server can do: it
 // stores only the hash, so this value cannot be shown again.
-function showSecret(token, note) {
+function showSecret(token, note, heading) {
   const box = document.getElementById('secret') || document.getElementById('main');
   fill(box,el('div', { class: 'card' },
-    el('h2', { text: 'This token is shown once' }),
+    el('h2', { text: heading || 'This token is shown once' }),
     el('p', { class: 'muted', text: note }),
     el('div', { class: 'secret mono', text: token }),
     el('div', { class: 'row' },
@@ -2459,7 +2526,7 @@ function accountServiceCard(account) {
           text: data.waiting === 1
             ? 'One account is waiting to be allowed →'
             : data.waiting + ' accounts are waiting to be allowed →' }))
-        : el('p', { class: 'muted', text: 'Nobody is waiting. An invited account appears on the Users page the first time it asks for something, and reaches nothing until you allow it.' }),
+        : el('p', { class: 'muted', text: 'Nobody is waiting. Invite people on the Users page, where you choose what they can watch.' }),
       el('h3', { text: 'Where this server can be reached' }),
       el('label', { for: 'cloud-addresses', text: 'One address per line' }), addresses,
       el('p', { class: 'muted', text: 'The service hands these to clients and never connects to them, so it never learns whether they work. A client tries them in order. Nothing here is proxied: reaching this server is still your arrangement -- a tunnel, a tailnet, a forwarded port.' }),

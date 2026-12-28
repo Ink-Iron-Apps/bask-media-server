@@ -12,6 +12,7 @@ import (
 
 	"github.com/inknironapps/bask-media-server/internal/cloud"
 	"github.com/inknironapps/bask-media-server/internal/cloudauth"
+	"github.com/inknironapps/bask-media-server/internal/domain"
 )
 
 // Claiming a server is the administrator's one interaction with the account
@@ -69,6 +70,18 @@ func newAccountService(t *testing.T) *accountService {
 		fake.addresses = body.Addresses
 		fake.auth = r.Header.Get("Authorization")
 		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("POST /servers/{id}/invitations", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Email string `json:"email"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		fake.auth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"invitation": map[string]any{
+			"email": body.Email, "link": "https://account.example/invite/abc", "expires_in": 60,
+		}})
 	})
 
 	fake.server = httptest.NewServer(mux)
@@ -299,5 +312,52 @@ func TestOnlyASignedInAdministratorCanClaim(t *testing.T) {
 	})
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status %d, want 401", res.StatusCode)
+	}
+}
+
+func TestInvitingSomebodyRemembersWhatTheyWillSee(t *testing.T) {
+	h := newHarness(t)
+	fake := newAccountService(t)
+	withCloud(t, h, fake)
+	h.signIn(h.adminToken)
+	var first int64
+	for _, title := range []string{"Shows", "Films"} {
+		section, err := h.db.CreateSection(context.Background(), title, domain.SectionMovies, []string{t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first = section.ID
+	}
+
+	ask := map[string]any{"email": " Mum@Example.com ", "sections": []any{first}}
+	if res, _ := h.call(http.MethodPost, "/admin/api/cloud/invitations", ask); res.StatusCode != http.StatusConflict {
+		t.Fatalf("an unclaimed server invited somebody: %d", res.StatusCode)
+	}
+	if got := h.list("/admin/api/cloud/invitations"); len(got) != 0 {
+		t.Fatalf("a refused invitation was kept: %v", got)
+	}
+
+	h.call(http.MethodPost, "/admin/api/cloud/claim", map[string]any{
+		"issuer": fake.server.URL, "token": "claim-abc", "name": "The house",
+	})
+	if res, _ := h.call(http.MethodPost, "/admin/api/cloud/invitations", map[string]any{"email": "mum@example.com"}); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("an invitation to nothing was taken as one to everything: %d", res.StatusCode)
+	}
+	res, body := h.call(http.MethodPost, "/admin/api/cloud/invitations", ask)
+	if res.StatusCode != http.StatusCreated || body["link"] != "https://account.example/invite/abc" {
+		t.Fatalf("status %d, body %v", res.StatusCode, body)
+	}
+	if fake.auth != "Bearer server-secret" {
+		t.Fatalf("invited as %q", fake.auth)
+	}
+	if got := h.list("/admin/api/cloud/invitations"); len(got) != 1 || got[0]["email"] != "mum@example.com" || len(got[0]["sections"].([]any)) != 1 {
+		t.Fatalf("invitations = %v", got)
+	}
+
+	if res, _ := h.call(http.MethodDelete, "/admin/api/cloud/invitations/mum@example.com", nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("withdrawing answered %d", res.StatusCode)
+	}
+	if got := h.list("/admin/api/cloud/invitations"); len(got) != 0 {
+		t.Fatalf("invitations = %v", got)
 	}
 }

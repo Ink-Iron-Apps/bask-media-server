@@ -449,3 +449,37 @@ func normaliseIssuer(issuer string) (string, error) {
 	// carried a path would never match what the service signs.
 	return parsed.Scheme + "://" + parsed.Host, nil
 }
+
+// Invitation is a link to send to somebody.
+type Invitation struct {
+	Email     string `json:"email"`
+	Link      string `json:"link"`
+	ExpiresIn int    `json:"expires_in"`
+}
+
+// Invite asks the service for an invitation to this server. The service does
+// not send it: the link goes back to the administrator, who already has a way
+// of talking to the person it is for.
+func (s *Service) Invite(ctx context.Context, email string) (*Invitation, error) {
+	s.mu.Lock()
+	link, err := s.load(ctx)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if link == nil {
+		return nil, ErrNotLinked
+	}
+	var out struct {
+		Invitation Invitation `json:"invitation"`
+	}
+	err = s.call(ctx, http.MethodPost, link.Issuer+"/servers/"+url.PathEscape(link.ServerID)+"/invitations",
+		link.Secret, map[string]any{"email": strings.TrimSpace(email)}, &out)
+	if err != nil {
+		return nil, err
+	}
+	if out.Invitation.Link == "" {
+		return nil, errors.New("the account service sent no link")
+	}
+	return &out.Invitation, nil
+}

@@ -71,6 +71,12 @@ func (s *Server) cloudCredential(ctx context.Context, assertion string) (*domain
 		if createErr != nil {
 			return nil, createErr
 		}
+		if admitted, err := s.Store.AdmitInvited(ctx, created.ID, claims.Email); err != nil {
+			return nil, err
+		} else if admitted {
+			s.logger().Info("an invited account signed in for the first time", "account", created.Username)
+			return s.Store.CredentialForUser(ctx, created.ID)
+		}
 		s.logger().Info("a cloud account presented itself for the first time and is awaiting approval",
 			"account", created.Username, "subject", claims.Subject)
 		return nil, errAwaitingApproval
@@ -78,7 +84,15 @@ func (s *Server) cloudCredential(ctx context.Context, assertion string) (*domain
 		return nil, err
 	}
 	if !user.Active {
-		return nil, errAwaitingApproval
+		// Somebody who asked before they were invited, or was suspended and
+		// has been invited again.
+		admitted, err := s.Store.AdmitInvited(ctx, user.ID, claims.Email)
+		if err != nil {
+			return nil, err
+		}
+		if !admitted {
+			return nil, errAwaitingApproval
+		}
 	}
 	return s.Store.CredentialForUser(ctx, user.ID)
 }

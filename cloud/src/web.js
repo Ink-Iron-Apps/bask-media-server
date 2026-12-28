@@ -164,6 +164,155 @@ function problem(message) {
 
 /* ---------- signing in ---------- */
 
+/* ---------- being invited ---------- */
+
+/**
+ * invitePage is what somebody sees when they open an invitation: one form,
+ * whichever of the three situations they are in.
+ *
+ * The address is the invitation's and cannot be edited, because an invitation
+ * accepted by any other address is refused. Whoever is reading this was sent
+ * the link, so it tells them nothing they were not told.
+ */
+function invitePage(code, invitation, account, { message = "", existing = false, name = "" } = {}) {
+  const server = escape(invitation.server.name);
+  const email = escape(invitation.email);
+  const hidden = `<input type="hidden" name="code" value="${escape(code)}">`;
+  const title = `You are invited to ${invitation.server.name}`;
+
+  if (account && foldEmail(account.email) === invitation.email) {
+    return shell({
+      title,
+      account,
+      lead: "Accept, and it appears in Bask on every device you sign in on.",
+      body: `
+      ${problem(message)}
+      <form class="card" method="post" action="/web/invite/accept">
+        ${hidden}
+        <button type="submit">Accept</button>
+      </form>`,
+    });
+  }
+
+  const elsewhere = account
+    ? `<p class="notice">You are signed in as ${escape(account.email)}. This invitation is for ${email}, so continuing signs you in as them instead.</p>`
+    : "";
+  if (existing) {
+    return shell({
+      title,
+      lead: `Sign in to your Bask account to accept.`,
+      body: `
+      ${problem(message)}
+      ${elsewhere}
+      <form class="card" method="post" action="/web/invite/sign-in">
+        ${hidden}
+        <label for="email">Email address</label>
+        <input id="email" type="email" autocomplete="username" readonly value="${email}">
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+        <button type="submit">Sign in and accept</button>
+      </form>
+      <p class="aside">No account yet? <a href="/invite/${escape(code)}">Create one</a>.</p>`,
+    });
+  }
+  return shell({
+    title,
+    lead: `Choose a password to make a free Bask account. That is all you need to watch ${server}.`,
+    body: `
+    ${problem(message)}
+    ${elsewhere}
+    <form class="card" method="post" action="/web/invite/sign-up">
+      ${hidden}
+      <label for="email">Email address</label>
+      <input id="email" type="email" autocomplete="username" readonly value="${email}">
+
+      <label for="name">Your name</label>
+      <input id="name" name="name" type="text" autocomplete="name" value="${escape(name)}">
+
+      <label for="password">Password <span class="hint">at least ten characters</span></label>
+      <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+
+      <button type="submit">Create the account and accept</button>
+    </form>
+    <p class="aside">Already have one? <a href="/invite/${escape(code)}?existing=1">Sign in</a>.</p>`,
+  });
+}
+
+function acceptedPage(account, server) {
+  return shell({
+    title: `${server.name} is ready`,
+    account,
+    lead: "There is nothing else to set up here.",
+    body: `
+    <section>
+      <h2>On each device you watch on</h2>
+      <p>
+        <a href="https://baskmedia.app/install/">Install Bask</a>, choose to sign in with a Bask
+        account, and it shows a short code. Type that code <a href="/link">on this page</a> and the
+        device connects by itself from then on.
+      </p>
+    </section>`,
+  });
+}
+
+function badInvitePage(account, why) {
+  return shell({
+    title: "This invitation cannot be used",
+    account,
+    body: `
+    ${problem(why.charAt(0).toUpperCase() + why.slice(1) + ".")}
+    <p class="aside">Ask whoever sent it for a new one. <a href="/servers">Your servers</a></p>`,
+  });
+}
+
+/** inviteSubmit handles the three forms invitePage can show. */
+async function inviteSubmit(request, env, fields, action) {
+  const code = String(fields.code || "").slice(0, 128);
+  let account = await sessionAccount(request, env);
+  const invitation = await invitationFor(env, code);
+  if (!invitation.ok) return page(badInvitePage(account, invitation.why), invitation.status);
+
+  const headers = {};
+  if (action !== "accept") {
+    const password = String(fields.password || "");
+    const name = String(fields.name || "").trim().slice(0, 64);
+    const existing = action === "sign-in";
+    const again = (message, status) =>
+      page(invitePage(code, invitation, null, { message, existing, name }), status);
+
+    if (existing) {
+      if (!(await limit(env, "signin:" + clientAddress(request)))) return tooMany();
+      account = await authenticate(env, invitation.email, password);
+      if (!account) {
+        if (!(await limit(env, "signin-fail:" + invitation.email))) return tooMany();
+        return again("That password does not match.", 401);
+      }
+    } else {
+      if (!(await limit(env, "register:" + clientAddress(request)))) return tooMany();
+      if (password.length < 10) return again("A password needs at least ten characters.", 400);
+      if (password.length > 512) return again("That password is unreasonably long.", 400);
+      account = await createAccount(env, { email: invitation.email, password, name });
+      if (!account) {
+        return page(
+          invitePage(code, invitation, null, {
+            message: "You already have a Bask account. Sign in to accept.",
+            existing: true,
+          }),
+          409,
+        );
+      }
+    }
+    headers["set-cookie"] = sessionCookie(await issueBrowser(env, account.id));
+  }
+  if (!account) return redirect("/invite/" + encodeURIComponent(code));
+
+  const accepted = await redeemInvitation(env, account, code);
+  if (!accepted.ok) return page(badInvitePage(account, accepted.why), accepted.status, headers);
+  return page(acceptedPage(account, accepted.server), 200, headers);
+}
+
 function signInPage({ message = "", email = "", next = "" } = {}) {
   const hidden = next ? `<input type="hidden" name="next" value="${escape(next)}">` : "";
   return shell({
@@ -328,6 +477,16 @@ export async function webRoute(request, env, url, path, method) {
     return page(linkPage(account, code));
   }
 
+  const invited = path.match(/^\/invite\/([A-Za-z0-9_-]{1,128})$/);
+  if (method === "GET" && invited) {
+    if (!(await limit(env, "invited:" + clientAddress(request)))) return tooMany();
+    const account = await sessionAccount(request, env);
+    const invitation = await invitationFor(env, invited[1]);
+    if (!invitation.ok) return page(badInvitePage(account, invitation.why), invitation.status);
+    const existing = url.searchParams.has("existing");
+    return page(invitePage(invited[1], invitation, account, { existing }));
+  }
+
   if (method === "GET" && path === "/servers") {
     const account = await sessionAccount(request, env);
     if (!account) return redirect("/");
@@ -358,6 +517,10 @@ async function webPost(request, env, url, path) {
       return signInSubmit(request, env, fields);
     case "/web/sign-up":
       return signUpSubmit(request, env, fields);
+    case "/web/invite/accept":
+    case "/web/invite/sign-in":
+    case "/web/invite/sign-up":
+      return inviteSubmit(request, env, fields, path.slice("/web/invite/".length));
     case "/web/claim":
       return claimSubmit(request, env);
     case "/web/link":
@@ -454,10 +617,12 @@ async function linkSubmit(request, env, fields) {
    comparison is exactly the kind of thing that drifts. */
 
 let authenticate, createAccount, issueBrowser, mintClaimToken, serversFor, approveCode;
+let invitationFor, redeemInvitation;
 
 export function useOperations(operations) {
   ({ authenticate, createAccount, issueBrowser, mintClaimToken, serversFor, approveCode } =
     operations);
+  ({ invitationFor, redeemInvitation } = operations);
 }
 
 /* ---------- styling ---------- */

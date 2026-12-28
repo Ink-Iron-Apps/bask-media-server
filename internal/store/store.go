@@ -870,6 +870,14 @@ var migrations = []string{
 		checked_at       INTEGER NOT NULL,
 		UNIQUE (part_id, path)
 	)`,
+
+	// Migration: what somebody will be able to see once they accept an
+	// invitation. See invites.go.
+	`CREATE TABLE cloud_invites (
+		email      TEXT PRIMARY KEY,
+		sections   TEXT NOT NULL,
+		created_at INTEGER NOT NULL
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

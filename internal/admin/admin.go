@@ -160,6 +160,9 @@ func (s *Server) Handler() http.Handler {
 	authed("POST /admin/api/cloud/claim", s.claimCloud)
 	authed("DELETE /admin/api/cloud", s.unlinkCloud)
 	authed("PUT /admin/api/cloud/addresses", s.publishCloudAddresses)
+	authed("GET /admin/api/cloud/invitations", s.cloudInvitations)
+	authed("POST /admin/api/cloud/invitations", s.inviteToCloud)
+	authed("DELETE /admin/api/cloud/invitations/{email}", s.withdrawInvitation)
 
 	authed("POST /admin/api/import/plex", s.importPlex)
 
