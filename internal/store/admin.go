@@ -65,6 +65,10 @@ const (
 	KeyMarkersEvery = "markers_every"
 	// KeyTimingEvery is the same for listening to subtitles.
 	KeyTimingEvery = "subtitle_timing_every"
+	// KeyCollectionsEvery is the same for gathering film series. It is off
+	// until somebody sets it, because it sends the library's TMDB ids to
+	// Wikidata.
+	KeyCollectionsEvery = "collections_every"
 )
 
 // SessionTTL is how long a browser stays signed in without asking again.

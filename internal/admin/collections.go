@@ -158,6 +158,12 @@ func (s *Server) updateCollection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// One the server made is theirs once they have changed it, before the
+	// change rather than after, so a pass running now cannot undo it.
+	if err := s.DB.KeepCollection(r.Context(), id); err != nil {
+		s.fail(w, "keep collection", err)
+		return
+	}
 	if body.Title != nil || body.Summary != nil {
 		title, summary := found.Title, found.Summary
 		if body.Title != nil {

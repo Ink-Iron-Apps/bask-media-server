@@ -35,6 +35,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/history"
 	"github.com/inknironapps/bask-media-server/internal/jellyfin"
 	"github.com/inknironapps/bask-media-server/internal/jobs"
+	"github.com/inknironapps/bask-media-server/internal/metadata/wikidata"
 	"github.com/inknironapps/bask-media-server/internal/nowplaying"
 	"github.com/inknironapps/bask-media-server/internal/plexapi"
 	"github.com/inknironapps/bask-media-server/internal/scan"
@@ -340,6 +341,7 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 		Prober:      prober,
 		Printer:     printer,
 		Provider:    jobs.TMDBProvider(db, cfg.tmdbKey, 4),
+		Groups:      &wikidata.Client{},
 		Sources:     jobs.ArtworkSources(db, cfg.tmdbKey, 4, log),
 		Specials:    jobs.SpecialsPlacement(db, log),
 		Artwork:     images,

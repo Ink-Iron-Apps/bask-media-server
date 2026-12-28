@@ -46,6 +46,7 @@ var serverPasses = []struct {
 	{KindEnrich, store.KeyEnrichEvery},
 	{KindMarkers, store.KeyMarkersEvery},
 	{KindTiming, store.KeyTimingEvery},
+	{KindCollections, store.KeyCollectionsEvery},
 }
 
 // Schedule scans the libraries that asked to be scanned, until the context
@@ -158,6 +159,12 @@ func (r *Runner) waiting(ctx context.Context, kind Kind) (int, error) {
 		return stats.NeedsMarkers, nil
 	case KindTiming:
 		return stats.NeedsTiming, nil
+	case KindCollections:
+		// Never answered for good: a sequel changes a series without
+		// anything in the library changing. So the interval alone decides,
+		// for any library that has something to ask about.
+		titles, err := r.DB.IdentifiedTitles(ctx)
+		return len(titles), err
 	}
 	return 0, nil
 }

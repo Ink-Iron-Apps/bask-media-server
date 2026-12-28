@@ -244,6 +244,7 @@ function jobLine(job, onCancel) {
       : job.kind === 'backup' ? 'Backing up'
         : job.kind === 'import' ? 'Importing from Plex for ' + job.target
           : job.kind === 'timing' ? 'Checking subtitle timing'
+          : job.kind === 'collections' ? 'Gathering film series'
             : 'Detecting markers';
   const parts = [
     el('div', { class: 'row' },
@@ -282,7 +283,8 @@ function passButtons() {
     el('button', { on: { click: () => startJob('scan') }, text: 'Scan libraries', title: 'Walk every library folder and write what is there' }),
     el('button', { on: { click: () => startJob('enrich') }, text: 'Fetch metadata', title: 'Posters, backdrops and summaries, from TMDB' }),
     el('button', { on: { click: () => startJob('markers') }, text: 'Detect intros', title: "Compare each season's audio to find intros and credits" }),
-    el('button', { on: { click: () => startJob('timing') }, text: 'Check subtitles', title: 'Listen whether each subtitle file is in time with its video' }));
+    el('button', { on: { click: () => startJob('timing') }, text: 'Check subtitles', title: 'Listen whether each subtitle file is in time with its video' }),
+    el('button', { on: { click: () => startJob('collections') }, text: 'Gather series', title: 'Make a collection of each film series and universe, from Wikidata' }));
 }
 
 /* ---------- now playing ---------- */
@@ -2296,6 +2298,7 @@ views.settings = async function (main) {
   const enrichEvery = passEvery('enrich-every', settings.enrichEvery);
   const markersEvery = passEvery('markers-every', settings.markersEvery);
   const timingEvery = passEvery('timing-every', settings.timingEvery);
+  const collectionsEvery = passEvery('collections-every', settings.collectionsEvery);
 
   const tvdbPin = el('input', {
     id: 'tvdb-pin', type: 'password',
@@ -2381,6 +2384,8 @@ views.settings = async function (main) {
       el('label', { for: 'markers-every', text: 'Find intros and credits' }), markersEvery,
       el('p', { class: 'muted', text: 'Each library decides whether these two touch it at all, in its own settings.' }),
       el('label', { for: 'timing-every', text: 'Check subtitle timing' }), timingEvery,
+      el('label', { for: 'collections-every', text: 'Gather film series and universes into collections' }), collectionsEvery,
+      el('p', { class: 'muted', text: 'Asks Wikidata which films belong together, which sends it the TMDB numbers of the films and series here and nothing else. Your own collections are never touched, and one you delete or change stays as you left it.' }),
       el('div', { class: 'row' },
         el('button', {
           class: 'primary',
@@ -2392,6 +2397,7 @@ views.settings = async function (main) {
                   enrichEvery: Number(enrichEvery.value) || 0,
                   markersEvery: Number(markersEvery.value) || 0,
                   timingEvery: Number(timingEvery.value) || 0,
+                  collectionsEvery: Number(collectionsEvery.value) || 0,
                 });
                 toast('Saved.');
                 render();

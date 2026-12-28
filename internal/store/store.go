@@ -901,6 +901,16 @@ var migrations = []string{
 		own_chapters INTEGER NOT NULL DEFAULT 0,
 		UNIQUE (section_id, folder)
 	)`,
+
+	// Which collections the server made by itself, and from what. The row
+	// stays when the collection is deleted, so it is not made again. See
+	// found.go.
+	`CREATE TABLE found_collections (
+		source        TEXT PRIMARY KEY,
+		collection_id INTEGER REFERENCES collections(id) ON DELETE SET NULL,
+		kept          INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE INDEX found_collections_collection ON found_collections(collection_id)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

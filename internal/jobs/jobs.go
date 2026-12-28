@@ -70,6 +70,8 @@ const (
 	KindMarkers Kind = "markers"
 	// KindTiming listens whether subtitle files are in time.
 	KindTiming Kind = "timing"
+	// KindCollections gathers film series and universes into collections.
+	KindCollections Kind = "collections"
 	// KindBackup writes a complete copy of the database beside it.
 	KindBackup Kind = "backup"
 	// KindImport brings over what a Plex server knows about a household.
@@ -166,6 +168,10 @@ type Runner struct {
 	// enrichment pass runs — see [SpecialsPlacement]. Nil means they are
 	// placed by their air dates alone.
 	Specials func(ctx context.Context) metadata.SpecialsSource
+
+	// Groups says which film series and universes a title belongs to. Nil
+	// means a collections job refuses.
+	Groups Grouper
 
 	// Workers is how many files marker detection fingerprints at once. Zero
 	// leaves the detector's own default, which is half the CPUs.
@@ -373,6 +379,12 @@ func (r *Runner) prepare(ctx context.Context, kind Kind, sectionID int64) (func(
 			return nil, "", fmt.Errorf("%w: ffmpeg was not found, so audio cannot be read", ErrUnavailable)
 		}
 		return r.timing, "", nil
+
+	case KindCollections:
+		if r.Groups == nil {
+			return nil, "", fmt.Errorf("%w: nothing is set up to say which films belong together", ErrUnavailable)
+		}
+		return r.collections, "", nil
 
 	case KindBackup:
 		return r.backup, filepath.Base(r.backupDir()), nil
