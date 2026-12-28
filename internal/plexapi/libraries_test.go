@@ -333,7 +333,7 @@ func TestAPlexCollectionSaysWhetherItFillsItself(t *testing.T) {
 	}
 
 	under := get(t, srv, token, "/library/sections/"+itoa(movies)+"/collections")
-	rows, _ := under["Directory"].([]any)
+	rows, _ := under["Metadata"].([]any)
 	if len(rows) != 1 {
 		t.Fatalf("collections under the films library: %v", under)
 	}

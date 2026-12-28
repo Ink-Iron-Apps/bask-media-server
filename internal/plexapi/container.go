@@ -70,9 +70,10 @@ type container struct {
 	// items: see [Server.searchSubtitles].
 	Stream []stream `xml:"-" json:"Stream,omitempty"`
 
-	// Directory holds sections, shows and seasons; Metadata holds movies and
-	// episodes. In XML the elements are named per entry type, which is what
-	// the Elem field on entry does.
+	// Metadata holds anything out of a library, and Directory what is not:
+	// the libraries themselves and the rows of a menu. That is the split in
+	// JSON. In XML the elements are named per entry, and a show or a season is
+	// a Directory there, which is what the Elem field on entry says.
 	Directory []entry `xml:"-" json:"Directory,omitempty"`
 	Metadata  []entry `xml:"-" json:"Metadata,omitempty"`
 }

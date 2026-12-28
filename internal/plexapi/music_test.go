@@ -160,7 +160,7 @@ func TestAnArtistsAlbumsAndItsTracks(t *testing.T) {
 	id := sectionIDFor(t, srv, token, "Music")
 
 	top := get(t, srv, token, "/library/sections/"+id+"/all")
-	artists, _ := top["Directory"].([]any)
+	artists, _ := top["Metadata"].([]any)
 	if len(artists) != 1 {
 		t.Fatalf("got %d artists: %v", len(artists), top)
 	}
@@ -180,7 +180,7 @@ func TestAnArtistsAlbumsAndItsTracks(t *testing.T) {
 	if albums["viewGroup"] != "album" {
 		t.Errorf("viewGroup = %v", albums["viewGroup"])
 	}
-	list, _ := albums["Directory"].([]any)
+	list, _ := albums["Metadata"].([]any)
 	if len(list) != 1 {
 		t.Fatalf("got %d albums", len(list))
 	}
@@ -247,7 +247,7 @@ func TestAnAlbumOfPhotographs(t *testing.T) {
 	id := sectionIDFor(t, srv, token, "Photos")
 
 	top := get(t, srv, token, "/library/sections/"+id+"/all")
-	albums, _ := top["Directory"].([]any)
+	albums, _ := top["Metadata"].([]any)
 	if len(albums) != 1 {
 		t.Fatalf("got %d top-level albums: %v", len(albums), top)
 	}
@@ -262,7 +262,7 @@ func TestAnAlbumOfPhotographs(t *testing.T) {
 	}
 
 	inside := get(t, srv, token, "/library/metadata/"+year["ratingKey"].(string)+"/children")
-	nested, _ := inside["Directory"].([]any)
+	nested, _ := inside["Metadata"].([]any)
 	if len(nested) != 1 {
 		t.Fatalf("got %d nested albums", len(nested))
 	}

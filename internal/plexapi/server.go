@@ -1090,13 +1090,9 @@ func (s *Server) appendItems(ctx context.Context, out *container, section *domai
 	for _, it := range items {
 		e := s.renderItem(it, section, rel, progress[it.ID],
 			markersByItem[it.ID], chaptersByItem[it.ID], subtitlesByItem[it.ID], streamsByItem[it.ID])
-		if e.Elem == "Directory" {
-			out.Directory = append(out.Directory, e)
-		} else {
-			out.Metadata = append(out.Metadata, e)
-		}
+		out.Metadata = append(out.Metadata, e)
 	}
-	out.Size = len(out.Directory) + len(out.Metadata)
+	out.Size = len(out.Metadata)
 	if out.TotalSize == 0 {
 		out.TotalSize = out.Size
 	}
@@ -1600,22 +1596,15 @@ func reachesEnd(end, duration time.Duration) bool {
 	return duration-end <= time.Second
 }
 
-// pageFrom reads the window the client asked for. Plex clients send it as
-// headers; some send the query form, so both are accepted.
+// pageFrom reads the window the client asked for. Plex takes it as headers or
+// under the same names in the query, and clients use both.
 func pageFrom(r *http.Request) store.Page {
-	start := intHeader(r, "X-Plex-Container-Start", "containerStart")
-	size := intHeader(r, "X-Plex-Container-Size", "containerSize")
-	return store.Page{Start: start, Size: size}
+	return store.Page{Start: intFrom(r, "X-Plex-Container-Start"), Size: intFrom(r, "X-Plex-Container-Size")}
 }
 
-func intHeader(r *http.Request, header, query string) int {
-	if v := r.Header.Get(header); v != "" {
+func intFrom(r *http.Request, name string) int {
+	for _, v := range []string{r.Header.Get(name), r.URL.Query().Get(name)} {
 		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-			return n
-		}
-	}
-	if v := r.URL.Query().Get(query); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
 			return n
 		}
 	}

@@ -166,7 +166,7 @@ func (s *Server) playlistItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page := store.Page{Start: intHeader(r, "X-Plex-Container-Start", "X-Plex-Container-Start"), Size: intHeader(r, "X-Plex-Container-Size", "X-Plex-Container-Size")}
+	page := pageFrom(r)
 	entries, total, err := s.db(r.Context()).PlaylistEntries(r.Context(), user.ID, id, page)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "no such playlist", http.StatusNotFound)
@@ -316,9 +316,9 @@ func (s *Server) collections(w http.ResponseWriter, r *http.Request) {
 		if held == 0 {
 			continue
 		}
-		out.Directory = append(out.Directory, collectionEntry(c, section, held))
+		out.Metadata = append(out.Metadata, collectionEntry(c, section, held))
 	}
-	out.Size = len(out.Directory)
+	out.Size = len(out.Metadata)
 	write(w, r, out)
 }
 
@@ -359,7 +359,7 @@ func (s *Server) collectionChildren(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page := store.Page{Start: intHeader(r, "X-Plex-Container-Start", "X-Plex-Container-Start"), Size: intHeader(r, "X-Plex-Container-Size", "X-Plex-Container-Size")}
+	page := pageFrom(r)
 	items, total, err := s.db(r.Context()).CollectionItems(r.Context(), id, page)
 	if err != nil {
 		s.fail(w, "read collection", err)

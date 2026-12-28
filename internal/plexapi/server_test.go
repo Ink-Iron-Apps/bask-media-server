@@ -193,7 +193,7 @@ func TestShowsDescendToEpisodes(t *testing.T) {
 	srv, token, _ := library(t)
 
 	shows := get(t, srv, token, "/library/sections/2/all")
-	dirs, _ := shows["Directory"].([]any)
+	dirs, _ := shows["Metadata"].([]any)
 	if len(dirs) != 1 {
 		t.Fatalf("got %d shows, want 1", len(dirs))
 	}
@@ -203,7 +203,7 @@ func TestShowsDescendToEpisodes(t *testing.T) {
 	}
 
 	seasons := get(t, srv, token, "/library/metadata/"+show["ratingKey"].(string)+"/children")
-	seasonDirs, _ := seasons["Directory"].([]any)
+	seasonDirs, _ := seasons["Metadata"].([]any)
 	if len(seasonDirs) != 1 {
 		t.Fatalf("got %d seasons, want 1", len(seasonDirs))
 	}
@@ -382,5 +382,22 @@ func TestRootStaysTheAPIWithNoInterfaceMounted(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Clients send the window as headers or in the query, and Bask uses the query.
+func TestAPageIsAskedForEitherWay(t *testing.T) {
+	srv, token, _ := library(t)
+	shows := get(t, srv, token, "/library/sections/2/all")
+	show := shows["Metadata"].([]any)[0].(map[string]any)["ratingKey"].(string)
+	seasons := get(t, srv, token, "/library/metadata/"+show+"/children")
+	season := seasons["Metadata"].([]any)[0].(map[string]any)["ratingKey"].(string)
+	all := "/library/metadata/" + season + "/children"
+	second := get(t, srv, token, all)["Metadata"].([]any)[1].(map[string]any)["ratingKey"]
+
+	page := get(t, srv, token, all+"?X-Plex-Container-Start=1&X-Plex-Container-Size=1")
+	rows, _ := page["Metadata"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["ratingKey"] != second || page["totalSize"] != 2.0 {
+		t.Errorf("the second page of one is %v", page)
 	}
 }
