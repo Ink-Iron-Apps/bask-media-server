@@ -23,6 +23,7 @@ export default defineConfig({
 			SERVERS: bindings.text("rhOA2QPsxDPYan3fuEYhVA"),
 			DB: bindings.d1({
 				name: "bask-metadata",
+				id: "c9ac8d2b-bf3c-4233-890d-3d6180a28f33",
 			}),
 			ACCOUNTS: bindings.worker({ worker: "bask-cloud" }),
 			// A first pass over a large library asks thousands of questions, and
