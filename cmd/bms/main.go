@@ -465,7 +465,7 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 	api := &plexapi.Server{
 		Store: db, Log: log, Name: cfg.name, MachineID: machineID, Version: version,
 		Artwork: images, Subtitles: converter, Playing: playing, Fetcher: fetcher,
-		Cloud: accounts,
+		Cloud: accounts, Rescan: runner,
 	}
 	// Assigned only when there is one: a nil in an interface is not nil.
 	if transcoder != nil {
@@ -501,6 +501,7 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 			emby := &jellyfin.Server{
 				Store: db, Log: log, Name: cfg.name, MachineID: machineID, Version: version,
 				Artwork: images, Subtitles: converter, Playing: playing, Fetcher: fetcher,
+				Rescan: runner,
 			}
 			if transcoder != nil {
 				emby.Transcoder = transcoder

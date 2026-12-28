@@ -52,6 +52,10 @@ type Server struct {
 	// playback positions are written either way.
 	Playing *nowplaying.Registry
 
+	// Rescan looks at the disk again when a client asks. Nil means a request
+	// to refresh a library is refused.
+	Rescan Rescanner
+
 	// Fetcher searches a provider for subtitles a file does not have. Nil
 	// means this server does not offer that, which is also what no key
 	// looks like.
@@ -111,6 +115,10 @@ func (s *Server) Handler() http.Handler {
 
 	authed("GET /library/sections", s.sections)
 	authed("GET /library/sections/{id}/all", s.sectionAll)
+	// Both methods: the programs that manage a library use GET, and Plex's
+	// own clients POST.
+	authed("GET /library/sections/{id}/refresh", s.refresh)
+	authed("POST /library/sections/{id}/refresh", s.refresh)
 	// What a library can be narrowed by, and the values of each: a client's
 	// filter sheet is two requests, the menu and then the shelf.
 	authed("GET /library/sections/{id}/filters", s.filters)
@@ -326,7 +334,7 @@ func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
 	write(w, r, container{
 		Size:              0,
 		MachineIdentifier: s.MachineID,
-		Version:           s.Version,
+		Version:           plexVersion(s.Version),
 		FriendlyName:      s.friendlyName(r.Context()),
 		// Whether this server belongs to a Bask account. Reported here and
 		// not on /identity, which anybody can read.
@@ -354,7 +362,7 @@ func (s *Server) identity(w http.ResponseWriter, r *http.Request) {
 	write(w, r, container{
 		Size:              0,
 		MachineIdentifier: s.MachineID,
-		Version:           s.Version,
+		Version:           plexVersion(s.Version),
 		FriendlyName:      s.friendlyName(r.Context()),
 		Claimed:           false,
 	})

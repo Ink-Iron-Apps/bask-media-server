@@ -183,10 +183,20 @@ type Runner struct {
 	// Called from the goroutine that ran the pass, and expected not to block.
 	Notify func(Notice)
 
+	// FolderSettle is how long [Runner.ScanFolder] waits for more folders
+	// before it looks at them. Zero means a few seconds.
+	FolderSettle time.Duration
+
 	mu      sync.Mutex
 	next    int64
 	entries []*entry // newest first
 	wg      sync.WaitGroup
+
+	// folders are the ones waiting to be looked at, by library, and
+	// folderTimer is when. stopping refuses new ones on the way down.
+	folders     map[int64]map[scan.Place]struct{}
+	folderTimer *time.Timer
+	stopping    bool
 }
 
 // Start begins a pass and returns the job it created.
@@ -223,6 +233,10 @@ func (r *Runner) StartImport(ctx context.Context, opts fromplex.Options) (Job, e
 
 func (r *Runner) launch(ctx context.Context, kind Kind, target string, work func(context.Context, report) error) (Job, error) {
 	r.mu.Lock()
+	if r.stopping {
+		r.mu.Unlock()
+		return Job{}, fmt.Errorf("%w: the server is stopping", ErrUnavailable)
+	}
 	for _, e := range r.entries {
 		if e.job.Kind == kind && e.job.Running() {
 			r.mu.Unlock()
@@ -584,6 +598,10 @@ func (r *Runner) Job(id int64) (Job, bool) {
 // is rule 4 of the resource budget: every goroutine has an owner.
 func (r *Runner) Shutdown() {
 	r.mu.Lock()
+	r.stopping = true
+	if r.folderTimer != nil {
+		r.folderTimer.Stop()
+	}
 	for _, e := range r.entries {
 		if e.job.Running() {
 			e.cancel()

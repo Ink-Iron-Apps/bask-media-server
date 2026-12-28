@@ -78,6 +78,10 @@ type Server struct {
 	// means this server does not offer that, which is also what no key looks
 	// like.
 	Fetcher *subtitles.Fetcher
+
+	// Rescan looks at the disk again when a client asks. Nil means a request
+	// to refresh the library is refused.
+	Rescan Rescanner
 }
 
 // route is one pattern this presenter answers.
@@ -102,6 +106,12 @@ func (s *Server) routes() []route {
 		{"GET /QuickConnect/Enabled", s.quickConnectDisabled, true},
 
 		{"GET /System/Info", s.systemInfo, false},
+		// What a program that manages the files calls: see library.go.
+		{"GET /System/Configuration", administrator(s.configuration), false},
+		{"GET /Library/MediaFolders", s.views, false},
+		{"POST /Library/Media/Updated", administrator(s.mediaUpdated), false},
+		{"POST /Library/Refresh", administrator(s.refreshLibraries), false},
+
 		{"GET /Users/Me", s.me, false},
 		{"GET /Users/{user}", s.userByID, false},
 		{"GET /Users/{user}/Views", s.views, false},
@@ -217,7 +227,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		mux.Handle(r.pattern, s.authenticate(r.handler))
 	}
-	return normalisePath(mux)
+	return normalisePath(normaliseQuery(mux))
 }
 
 // sharedWithPlex are the first segments the Plex surface also answers on.
@@ -231,6 +241,7 @@ func (s *Server) Handler() http.Handler {
 // is the smaller harm by a long way.
 var sharedWithPlex = map[string]bool{
 	"playlists": true,
+	"library":   true,
 }
 
 // Prefixes are the paths this presenter answers, for a server that mounts it

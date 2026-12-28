@@ -127,6 +127,12 @@ type found struct {
 const defaultBatch = 500
 
 func (s *Scanner) Section(ctx context.Context, section domain.Section) (Result, error) {
+	return s.run(ctx, section, nil)
+}
+
+// run is the pipeline behind a whole library and behind a few folders of one.
+// No places means the whole library.
+func (s *Scanner) run(ctx context.Context, section domain.Section, places []Place) (Result, error) {
 	started := time.Now()
 	workers := s.Workers
 	if workers <= 0 {
@@ -146,7 +152,7 @@ func (s *Scanner) Section(ctx context.Context, section domain.Section) (Result, 
 	var walkErr error
 	go func() {
 		defer close(paths)
-		walkErr = s.walk(ctx, section, paths)
+		walkErr = s.walk(ctx, section, places, paths)
 	}()
 
 	var wg sync.WaitGroup
@@ -218,14 +224,21 @@ func (s *Scanner) Section(ctx context.Context, section domain.Section) (Result, 
 		return result, walkErr
 	}
 
-	pruned, err := s.DB.PrunePaths(ctx, section.ID, writer.Seen())
+	var within func(path string) bool
+	if places != nil {
+		within = func(path string) bool { return anyHolds(places, path) }
+	}
+	pruned, err := s.DB.PrunePathsWithin(ctx, section.ID, writer.Seen(), within)
 	if err != nil {
 		return result, err
 	}
 	result.Pruned = pruned
 
-	if err := s.DB.MarkSectionScanned(ctx, section.ID, time.Now().UTC()); err != nil {
-		return result, err
+	// A few folders are not the library, so they do not reset its schedule.
+	if places == nil {
+		if err := s.DB.MarkSectionScanned(ctx, section.ID, time.Now().UTC()); err != nil {
+			return result, err
+		}
 	}
 	result.Elapsed = time.Since(started)
 	log.Info("scanned section",
@@ -234,7 +247,7 @@ func (s *Scanner) Section(ctx context.Context, section domain.Section) (Result, 
 	return result, nil
 }
 
-func (s *Scanner) walk(ctx context.Context, section domain.Section, out chan<- found) error {
+func (s *Scanner) walk(ctx context.Context, section domain.Section, places []Place, out chan<- found) error {
 	// Keyed by directory and held for the length of the walk. Bounded by the
 	// number of subtitle files in the library, which is the same order as the
 	// set of seen paths the prune already needs.
@@ -242,8 +255,22 @@ func (s *Scanner) walk(ctx context.Context, section domain.Section, out chan<- f
 	// The same for folder images, which is how an album's cover is found.
 	covers := map[string]string{}
 
-	for _, root := range section.Roots {
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	if places == nil {
+		for _, root := range section.Roots {
+			places = append(places, Place{Root: root, Dir: root})
+		}
+	}
+	for _, place := range places {
+		// The parsers measure a path against the library root, so a folder
+		// scanned on its own still has to carry the root it is under.
+		root := place.Root
+		if section.Kind == domain.SectionMusic && place.Dir != root {
+			// The artist's picture is one level above the album, which a
+			// walk that starts at the album never enters.
+			above := filepath.Dir(place.Dir)
+			covers[above] = coverIn(above)
+		}
+		err := filepath.WalkDir(place.Dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				// A directory that cannot be read is logged and skipped, not
 				// fatal: one unreadable folder must not abandon a library.

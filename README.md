@@ -509,6 +509,33 @@ and play, which is what a server has to offer.
 
 `-jellyfin=false` turns it off.
 
+### Radarr, Sonarr and Lidarr
+
+They connect to BMS the way they connect to any media server, from their own
+Settings, Connect page. Nothing is installed in them and nothing about them is
+set up here. When one adds, renames or deletes something it says so, and BMS
+looks at that one folder a few seconds later instead of at the whole library.
+
+Add **Plex Media Server**:
+
+```
+Host, Port      where BMS is, 32500 unless it was changed
+Use SSL         on if the address in front of BMS is https
+Auth Token      a token issued in BMS for an administrator
+Update Library  on
+```
+
+The token field is under Show Advanced. Leave Authenticate with Plex.tv alone:
+it would replace the token with one for Plex.
+
+**Emby / Jellyfin** works as well, with the same token as the API Key and Send
+Notifications off. Use one or the other, not both.
+
+If they run somewhere that sees the files under another path, such as a
+container with `/media/movies` where BMS has `P:\Movies`, the path mapping
+fields can be filled in but do not have to be. BMS looks for the folder by name
+under each of its own library folders.
+
 ## Direct play first, and conversion when there is no other way
 
 The file itself is always the first answer. A direct play costs this server

@@ -704,6 +704,12 @@ func (w *Writer) upsertPart(ctx context.Context, itemID int64, f Found) (int64, 
 // Deletes in bounded chunks: a library that lost a whole drive would otherwise
 // build one statement with 40,000 placeholders.
 func (d *DB) PrunePaths(ctx context.Context, sectionID int64, keep map[string]struct{}) (int, error) {
+	return d.PrunePathsWithin(ctx, sectionID, keep, nil)
+}
+
+// PrunePathsWithin is PrunePaths for a scan that looked at part of a library:
+// only files within says were looked at can be missing. Nil means all of them.
+func (d *DB) PrunePathsWithin(ctx context.Context, sectionID int64, keep map[string]struct{}, within func(path string) bool) (int, error) {
 	rows, err := d.sql.QueryContext(ctx,
 		`SELECT p.id, p.path FROM parts p JOIN items i ON i.id = p.item_id WHERE i.section_id = ?`, sectionID)
 	if err != nil {
@@ -720,7 +726,7 @@ func (d *DB) PrunePaths(ctx context.Context, sectionID int64, keep map[string]st
 			rows.Close()
 			return 0, fmt.Errorf("scan path: %w", err)
 		}
-		if _, ok := keep[path]; !ok {
+		if _, ok := keep[path]; !ok && (within == nil || within(path)) {
 			stale = append(stale, id)
 		}
 	}
