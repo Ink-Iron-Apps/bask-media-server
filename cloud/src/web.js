@@ -365,8 +365,8 @@ function linkPage(account, code, { message = "" } = {}) {
     title: "Link a device",
     account,
     lead:
-      "A player with no keyboard shows a short code. Type it here and that device is signed in " +
-      "as you.",
+      "Bask shows a short code when you sign in with a Bask account. Approve it here and that " +
+      "device is signed in as you. Only approve a code you can see on your own screen.",
     body: `
     ${problem(message)}
     <form class="card" method="post" action="/web/link">
@@ -473,7 +473,10 @@ export async function webRoute(request, env, url, path, method) {
   if (method === "GET" && path === "/link") {
     const account = await sessionAccount(request, env);
     const code = (url.searchParams.get("code") || "").slice(0, 16);
-    if (!account) return page(signInPage({ next: "/link" }));
+    // Kept through signing in, so scanning the code on a television is still
+    // all somebody has to do when their phone is not signed in yet.
+    const next = code ? "/link?code=" + encodeURIComponent(code) : "/link";
+    if (!account) return page(signInPage({ next }));
     return page(linkPage(account, code));
   }
 

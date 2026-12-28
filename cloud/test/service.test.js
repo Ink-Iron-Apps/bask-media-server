@@ -689,6 +689,20 @@ describe("the pages", () => {
     expect(tried.status).toBe(403);
   });
 
+  it("keeps a scanned code through signing in", async () => {
+    const opened = await visit("GET", "/link?code=ABCD-EFGH", { site: "none" });
+    expect(opened.text).toContain('name="next" value="/link?code=ABCD-EFGH"');
+    await signedIn("scan@example.com");
+    const back = await visit("POST", "/web/sign-in", {
+      fields: {
+        email: "scan@example.com",
+        password: "a-long-enough-password",
+        next: "/link?code=ABCD-EFGH",
+      },
+    });
+    expect(back.location).toBe("/link?code=ABCD-EFGH");
+  });
+
   it("offers a sign-in form to a stranger", async () => {
     const home = await visit("GET", "/");
     expect(home.status).toBe(200);
