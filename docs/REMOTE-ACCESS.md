@@ -52,6 +52,9 @@ If it says it is not reachable:
   netsh advfirewall firewall add rule name="Bask Media Server" dir=in action=allow program="C:\path\to\bms.exe" enable=yes
   ```
 
+- **There is a second router.** The box from the internet provider is often a
+  router as well, with yours plugged into it. In its settings, turn on bridge
+  mode, or set its DMZ to the address BMS names, which is your own router.
 - **The provider shares one address between several households.** No setting at
   home can change that. Use [Funnel](#tailscale-funnel) or
   [your own relay](#your-own-public-relay).

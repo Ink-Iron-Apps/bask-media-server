@@ -176,6 +176,9 @@ func TestAnAddressNobodyCanReachIsNotHandedOut(t *testing.T) {
 		"an address shared by the provider": {func(n *names, g *gate) {
 			n.reachable, g.outside = false, netip.MustParseAddr("100.70.1.2")
 		}, "several households"},
+		"a modem that is a router too": {func(n *names, g *gate) {
+			n.reachable, g.outside = false, netip.MustParseAddr("192.168.0.20")
+		}, "DMZ to 192.168.0.20"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, n, g, _ := aService(t)
@@ -196,6 +199,15 @@ func TestAPortForwardedByHandIsEnough(t *testing.T) {
 	s.round(context.Background())
 	if got := status(t, s); !got.Reachable || n.published == "" {
 		t.Errorf("status %+v", got)
+	}
+}
+
+func TestAModemThatPassesEverythingOnIsFine(t *testing.T) {
+	s, _, g, _ := aService(t)
+	g.outside = netip.MustParseAddr("192.168.0.20")
+	s.round(context.Background())
+	if got := status(t, s); !got.Reachable || g.opened == 0 {
+		t.Errorf("status %+v, opened %d", got, g.opened)
 	}
 }
 

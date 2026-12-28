@@ -308,6 +308,10 @@ func (s *Service) putUp(ctx context.Context) (Status, error) {
 		if err := s.publish(ctx, ""); err != nil {
 			s.Log.Warn("could not take back the direct address", "error", err)
 		}
+		var further *inFront
+		if errors.As(blocked, &further) {
+			return status, further
+		}
 		if blocked != nil {
 			return status, fmt.Errorf("%w. To do it by hand, forward TCP port %d on the router to this machine", blocked, st.Port)
 		}
@@ -329,13 +333,29 @@ func (s *Service) openPort(ctx context.Context, port int, from netip.Addr) error
 	if err != nil {
 		return err
 	}
-	outside, err := gate.externalAddress(ctx)
-	if err == nil && (shared(outside) || from.IsValid() && outside != from) {
-		return errors.New("the internet provider shares one address between several households, so no router setting can let anybody in. " +
-			"Tailscale Funnel works here")
+	// Opened whatever its address turns out to be: the box in front of it may
+	// be passing everything on already.
+	if err := gate.open(ctx, port, s.inside); err != nil {
+		return err
 	}
-	return gate.open(ctx, port, s.inside)
+	outside, err := gate.externalAddress(ctx)
+	switch {
+	case err != nil || outside == from:
+		return nil
+	case outside.IsPrivate():
+		return &inFront{fmt.Sprintf("there is a second router between yours and the internet, most likely the modem. "+
+			"In the modem's settings, turn on bridge mode, or set its DMZ to %s, which is your router", outside)}
+	default:
+		return &inFront{"the internet provider shares one address between several households, so no router setting can let anybody in. " +
+			"Tailscale Funnel works here"}
+	}
 }
+
+// inFront is something past the router that is in the way, which a port
+// forwarded on the router would not get around.
+type inFront struct{ says string }
+
+func (e *inFront) Error() string { return e.says }
 
 // certify makes sure there is a certificate to answer with.
 func (s *Service) certify(ctx context.Context, st *state) error {
