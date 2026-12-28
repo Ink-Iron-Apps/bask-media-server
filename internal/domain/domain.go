@@ -177,6 +177,11 @@ type SectionSettings struct {
 	// library of films, where there is nothing to skip into and the audio
 	// pass is the slowest thing this server does.
 	Markers *bool `json:"markers,omitempty"`
+
+	// Badges says whether to draw the quality of the files on their posters:
+	// 4K, HDR, Atmos. Off unless asked for, since it changes how somebody's
+	// chosen artwork looks.
+	Badges bool `json:"badges,omitempty"`
 }
 
 // EnrichWanted reports whether a metadata pass should touch this library.

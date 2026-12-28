@@ -957,7 +957,21 @@ func (s *Server) writeItemImage(w http.ResponseWriter, r *http.Request, item *do
 		http.Error(w, "no image", http.StatusNotFound)
 		return
 	}
-	s.writeImage(w, r, key, width, height)
+	var badges []string
+	if !backdrop {
+		badges = s.badges(r.Context(), item)
+	}
+	s.writeImage(w, r, key, width, height, badges...)
+}
+
+// badges is what to write on an item's poster. A failure draws none: a
+// poster without them is worth more than no poster.
+func (s *Server) badges(ctx context.Context, item *domain.Item) []string {
+	found, err := s.db(ctx).Badges(ctx, item)
+	if err != nil {
+		s.logger().Warn("could not work out a poster's badges", "item", item.ID, "error", err)
+	}
+	return found
 }
 
 // photoSource is the file a photograph is shown from, or — for an album of
@@ -989,8 +1003,8 @@ func (s *Server) photoSource(ctx context.Context, item *domain.Item) (domain.Par
 	return domain.Part{}, false
 }
 
-func (s *Server) writeImage(w http.ResponseWriter, r *http.Request, key string, width, height int) {
-	if err := serve.Image(w, r, s.Artwork, key, width, height); err != nil {
+func (s *Server) writeImage(w http.ResponseWriter, r *http.Request, key string, width, height int, badges ...string) {
+	if err := serve.Image(w, r, s.Artwork, key, width, height, badges...); err != nil {
 		if errors.Is(err, artwork.ErrNotCached) {
 			http.Error(w, "no image", http.StatusNotFound)
 			return

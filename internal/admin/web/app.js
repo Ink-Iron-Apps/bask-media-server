@@ -637,6 +637,9 @@ function editSection(sec) {
   const markers = toggle('markers', 'Look for intros and credits', settings.markers,
     'Reads the audio of every episode, which is the slowest thing this server does. Off for a library of films \u2014 there is nothing to skip into.');
 
+  const badges = toggle('badges', 'Show quality on posters', settings.badges === true,
+    '4K, HDR and Atmos, drawn on films and series as they are sent and never into the artwork itself. A series shows only what every episode has.');
+
   const nextLine = sec.nextScan
     ? el('p', { class: 'muted', text: 'Next scan ' + when(sec.nextScan) + '.' })
     : null;
@@ -655,6 +658,7 @@ function editSection(sec) {
     enrich.row,
     people.row,
     markers.row,
+    badges.row,
 
     el('div', { class: 'row' },
       el('button', { text: 'Browse…', on: { click: () => browseInto(picker, roots) } }),
@@ -675,6 +679,7 @@ function editSection(sec) {
                   ...(enrich.box.checked ? {} : { enrich: false }),
                   ...(people.box.checked ? {} : { people: false }),
                   ...(markers.box.checked ? {} : { markers: false }),
+                  ...(badges.box.checked ? { badges: true } : {}),
                 },
               });
               toast('Saved. Scan it to pick up what changed.');

@@ -33,6 +33,8 @@ and the Plex vocabulary never reaches storage or scanning.
   key: the Thor films as Thor, and everything Marvel as its universe with the
   series set in it. Off until it is asked for, never touches a collection made
   by hand, and leaves alone any of its own that has been changed or deleted
+- Quality on posters, one library at a time: 4K, HDR and Atmos drawn on films
+  and series as they are sent, so the artwork itself is never altered
 - Two cuts of a film as one film with two versions, named so a client can
   offer the choice
 - Trailers and extras: the `Trailers/`, `Featurettes/` and `Deleted Scenes/`

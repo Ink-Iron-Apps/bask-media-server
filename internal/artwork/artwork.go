@@ -365,7 +365,7 @@ func (c *Cache) OpenFrom(ctx context.Context, source string, width, height, orie
 	if f, err := os.Open(rendition); err == nil {
 		return f, nil
 	}
-	if err := c.render(source, rendition, width, height, orientation); err != nil {
+	if err := c.render(source, rendition, width, height, orientation, nil); err != nil {
 		return nil, err
 	}
 	return os.Open(rendition)
@@ -378,15 +378,21 @@ func (c *Cache) OpenFrom(ctx context.Context, source string, width, height, orie
 // for the original is served without a decode at all — the common case for a
 // phone that scales in its own layer.
 func (c *Cache) Open(ctx context.Context, key string, width, height int) (*os.File, error) {
+	return c.OpenBadged(ctx, key, width, height, nil)
+}
+
+// OpenBadged is [Cache.Open] with labels drawn along the bottom of the
+// picture. With none it is the same thing.
+func (c *Cache) OpenBadged(ctx context.Context, key string, width, height int, badges []string) (*os.File, error) {
 	original := c.originalPath(key)
 	if _, err := os.Stat(original); err != nil {
 		return nil, ErrNotCached
 	}
-	if width <= 0 && height <= 0 {
+	if width <= 0 && height <= 0 && len(badges) == 0 {
 		return os.Open(original)
 	}
 
-	rendition := c.renditionPath(key, width, height)
+	rendition := c.renditionPath(badgeKey(key, badges), width, height)
 	if f, err := os.Open(rendition); err == nil {
 		// Touch so eviction sees it as recently used. Failure is harmless.
 		_ = os.Chtimes(rendition, time.Now(), time.Now())
@@ -406,13 +412,13 @@ func (c *Cache) Open(ctx context.Context, key string, width, height int) (*os.Fi
 	if f, err := os.Open(rendition); err == nil {
 		return f, nil
 	}
-	if err := c.render(original, rendition, width, height, 0); err != nil {
+	if err := c.render(original, rendition, width, height, 0, badges); err != nil {
 		return nil, err
 	}
 	return os.Open(rendition)
 }
 
-func (c *Cache) render(originalPath, renditionPath string, width, height, orientation int) error {
+func (c *Cache) render(originalPath, renditionPath string, width, height, orientation int, badges []string) error {
 	in, err := os.Open(originalPath)
 	if err != nil {
 		return err
@@ -457,6 +463,11 @@ func (c *Cache) render(originalPath, renditionPath string, width, height, orient
 	// image of its own, and doing it to the thumbnail costs kilobytes where
 	// doing it to a twelve-megapixel original costs fifty megabytes.
 	dst = orient(dst, orientation)
+	if len(badges) > 0 {
+		if err := drawBadges(dst, badges); err != nil {
+			return err
+		}
+	}
 
 	tmp, err := os.CreateTemp(filepath.Dir(renditionPath), "part-")
 	if err != nil {
@@ -529,6 +540,8 @@ func fit(srcW, srcH, wantW, wantH int) (int, int) {
 		return 1, 1
 	}
 	switch {
+	case wantW <= 0 && wantH <= 0:
+		return srcW, srcH
 	case wantW > 0 && wantH > 0:
 		// Fit inside the box rather than stretching to it.
 		scale := min(float64(wantW)/float64(srcW), float64(wantH)/float64(srcH))

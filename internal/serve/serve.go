@@ -11,6 +11,7 @@ package serve
 import (
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/inknironapps/bask-media-server/internal/artwork"
 )
@@ -37,9 +38,10 @@ func File(w http.ResponseWriter, r *http.Request, path string) error {
 }
 
 // Image sends a cached poster or backdrop at the size asked for, rendering
-// that size once if it has not been asked for before.
-func Image(w http.ResponseWriter, r *http.Request, cache *artwork.Cache, key string, width, height int) error {
-	file, err := cache.Open(r.Context(), key, width, height)
+// that size once if it has not been asked for before, with any badges drawn
+// on it.
+func Image(w http.ResponseWriter, r *http.Request, cache *artwork.Cache, key string, width, height int, badges ...string) error {
+	file, err := cache.OpenBadged(r.Context(), key, width, height, badges)
 	if err != nil {
 		return err
 	}
@@ -49,10 +51,14 @@ func Image(w http.ResponseWriter, r *http.Request, cache *artwork.Cache, key str
 	if err != nil {
 		return err
 	}
-	// Immutable by construction: a rendition's name contains the hash of the
-	// source image and the size, so a client can keep it as long as it likes.
-	w.Header().Set("Cache-Control", "public, max-age=2592000, immutable")
-	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
+	// Kept for an hour and then asked about, because the address names the
+	// title and not the picture: a new poster, or a file replaced by one that
+	// earns another badge, arrives at the same address. The tag is the name of
+	// the rendition, which does change with the picture, so asking costs a
+	// 304. Not the file's time, which moves whenever it is used.
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("ETag", `"`+info.Name()+`"`)
+	http.ServeContent(w, r, info.Name(), time.Time{}, file)
 	return nil
 }
 

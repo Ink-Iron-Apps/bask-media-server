@@ -533,14 +533,18 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := item.PosterKey
+	var badges []string
 	if r.URL.Query().Get("kind") == "art" {
 		key = item.ArtKey
+	} else if badges, err = s.db(r.Context()).Badges(r.Context(), item); err != nil {
+		// A poster without them is worth more than no poster.
+		s.logger().Warn("could not work out a poster's badges", "item", item.ID, "error", err)
 	}
 	if key == "" {
 		http.Error(w, "no image", http.StatusNotFound)
 		return
 	}
-	if err := serve.Image(w, r, s.Artwork, key, width, height); err != nil {
+	if err := serve.Image(w, r, s.Artwork, key, width, height, badges...); err != nil {
 		if errors.Is(err, artwork.ErrNotCached) {
 			http.Error(w, "no image", http.StatusNotFound)
 			return
