@@ -307,18 +307,31 @@ func (s *Server) collections(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, "read collection", err)
 			return
 		}
-		held := 0
+		held, thumb, art := 0, "", ""
 		for _, item := range items {
-			if item.SectionID == section {
-				held++
+			if item.SectionID != section {
+				continue
+			}
+			held++
+			// A collection has no picture of its own, so it shows its first.
+			if thumb == "" && item.PosterKey != "" {
+				thumb = keyFor(item.ID) + "/thumb"
+			}
+			if art == "" && item.ArtKey != "" {
+				art = keyFor(item.ID) + "/art"
 			}
 		}
 		if held == 0 {
 			continue
 		}
-		out.Metadata = append(out.Metadata, collectionEntry(c, section, held))
+		e := collectionEntry(c, section, held)
+		e.Thumb, e.Art = thumb, art
+		out.Metadata = append(out.Metadata, e)
 	}
-	out.Size = len(out.Metadata)
+	total := len(out.Metadata)
+	start, size := pageFrom(r).Window(total + 1)
+	out.Metadata = out.Metadata[min(start, total):min(start+size, total)]
+	out.Size, out.TotalSize, out.Offset = len(out.Metadata), total, start
 	write(w, r, out)
 }
 

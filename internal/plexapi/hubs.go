@@ -571,3 +571,18 @@ func (s *Server) grandchildren(w http.ResponseWriter, r *http.Request) {
 	}
 	s.list(w, r, item.Title, items, total)
 }
+
+// nextOf is the episode to go on with in one series: the next one for
+// somebody who has started it, and the first for somebody who has not.
+func (s *Server) nextOf(ctx context.Context, show int64) *entry {
+	next, err := s.db(ctx).NextIn(ctx, userFrom(ctx).ID, show)
+	if err != nil {
+		s.logger().Warn("could not work out the next episode", "item", show, "error", err)
+	}
+	if next == nil {
+		return nil
+	}
+	var out container
+	s.appendItems(ctx, &out, nil, []domain.Item{*next}, extras{})
+	return &out.Metadata[0]
+}

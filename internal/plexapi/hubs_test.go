@@ -61,7 +61,17 @@ func TestTheHomeScreenHasRows(t *testing.T) {
 			t.Fatalf("%s answered %d", path, rec.Code)
 		}
 	}
+	next := func() any {
+		t.Helper()
+		return metadata(get(t, srv, token, "/library/metadata/"+id+"?includeOnDeck=1"))[0]["OnDeck"].(map[string]any)["Metadata"].(map[string]any)["ratingKey"]
+	}
+	if next() != first {
+		t.Errorf("a series nobody has started goes on with %v", next())
+	}
 	call("/:/scrobble?key=" + first)
+	if next() != second {
+		t.Errorf("after the first episode comes %v", next())
+	}
 	film := metadata(get(t, srv, token, "/library/sections/1/all"))[0]["ratingKey"].(string)
 	call("/:/timeline?ratingKey=" + film + "&state=playing&time=600000&duration=6000000")
 

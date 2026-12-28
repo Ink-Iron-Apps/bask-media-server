@@ -149,6 +149,7 @@ type entry struct {
 	UpdatedAt        int64  `xml:"updatedAt,attr,omitempty" json:"updatedAt,omitempty"`
 	Thumb            string `xml:"thumb,attr,omitempty" json:"thumb,omitempty"`
 	Art              string `xml:"art,attr,omitempty" json:"art,omitempty"`
+	GrandparentArt   string `xml:"grandparentArt,attr,omitempty" json:"grandparentArt,omitempty"`
 	ParentTitle      string `xml:"parentTitle,attr,omitempty" json:"parentTitle,omitempty"`
 	GrandparentTitle string `xml:"grandparentTitle,attr,omitempty" json:"grandparentTitle,omitempty"`
 	GrandparentKey   string `xml:"grandparentKey,attr,omitempty" json:"grandparentKey,omitempty"`
@@ -181,6 +182,10 @@ type entry struct {
 	// collection that fills itself. Sent either way, because a client that
 	// reads no value at all treats some lists as unopenable.
 	Smart bool `xml:"smart,attr" json:"smart"`
+
+	// OnDeck is the episode a series would go on with, sent with one series
+	// and never in a listing.
+	OnDeck *deck `xml:"OnDeck" json:"OnDeck,omitempty"`
 
 	// Guids is this in somebody else's catalogue, where GUID is its name here.
 	Guids []guid `xml:"Guid" json:"Guid,omitempty"`
@@ -563,4 +568,19 @@ func keyFor(id int64) string { return fmt.Sprintf("/library/metadata/%d", id) }
 // guid is a thing's id in a catalogue such as TMDB's.
 type guid struct {
 	ID string `xml:"id,attr" json:"id"`
+}
+
+// deck holds the one thing that is next.
+type deck struct {
+	Metadata entry
+}
+
+func (d deck) MarshalXML(enc *xml.Encoder, start xml.StartElement) error {
+	if err := enc.EncodeToken(start); err != nil {
+		return err
+	}
+	if err := enc.EncodeElement(d.Metadata, xml.StartElement{Name: xml.Name{Local: elementName(d.Metadata)}}); err != nil {
+		return err
+	}
+	return enc.EncodeToken(start.End())
 }

@@ -800,27 +800,38 @@ func (d *DB) nextWovenInto(ctx context.Context, userID int64, candidates []domai
 
 	out := append([]domain.Item(nil), candidates...)
 	for i, showID := range shows {
-		episodes, err := d.EpisodeOrder(ctx, showID)
+		next, err := d.NextIn(ctx, userID, showID)
 		if err != nil {
 			return nil, err
 		}
-		ids := make([]int64, 0, len(episodes))
-		for _, episode := range episodes {
-			ids = append(ids, episode.ID)
-		}
-		seen, err := d.Progress(ctx, userID, ids)
-		if err != nil {
-			return nil, err
-		}
-		for _, episode := range episodes {
-			if progress, found := seen[episode.ID]; found && progress.Watched {
-				continue
-			}
-			out[i] = episode
-			break
+		if next != nil {
+			out[i] = *next
 		}
 	}
 	return out, nil
+}
+
+// NextIn is the first episode of one series that somebody has not finished,
+// in the order they should be watched. Nil when they have seen it all.
+func (d *DB) NextIn(ctx context.Context, userID, showID int64) (*domain.Item, error) {
+	episodes, err := d.EpisodeOrder(ctx, showID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(episodes))
+	for _, episode := range episodes {
+		ids = append(ids, episode.ID)
+	}
+	seen, err := d.Progress(ctx, userID, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range episodes {
+		if !seen[episodes[i].ID].Watched {
+			return &episodes[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // Extras are the trailers, featurettes and deleted scenes that belong to an

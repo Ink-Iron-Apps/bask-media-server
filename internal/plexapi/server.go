@@ -571,6 +571,11 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 		out.LibrarySectionID, out.LibrarySectionTitle = section.ID, section.Title
 	}
 	s.appendItems(r.Context(), &out, section, items, allExtras)
+	if len(items) == 1 && items[0].Kind == domain.KindShow && truthy(r.URL.Query().Get("includeOnDeck")) {
+		if next := s.nextOf(r.Context(), items[0].ID); next != nil {
+			out.Metadata[0].OnDeck = &deck{Metadata: *next}
+		}
+	}
 	write(w, r, out)
 }
 
@@ -1301,6 +1306,9 @@ func (s *Server) renderItem(
 			e.GrandparentRatingKey = strconv.FormatInt(grand.ID, 10)
 			e.GrandparentKey = keyFor(grand.ID)
 			e.GrandparentTitle = grand.Title
+			if grand.ArtKey != "" {
+				e.GrandparentArt = keyFor(grand.ID) + "/art"
+			}
 			if grand.PosterKey != "" {
 				e.GrandparentThumb = keyFor(grand.ID) + "/thumb"
 			}
@@ -1323,8 +1331,14 @@ func (s *Server) renderItem(
 	case e.GrandparentThumb != "":
 		e.Thumb = e.GrandparentThumb
 	}
-	if it.ArtKey != "" {
+	// A season and an episode are shown in front of their series' backdrop.
+	switch {
+	case it.ArtKey != "":
 		e.Art = keyFor(it.ID) + "/art"
+	case e.GrandparentArt != "":
+		e.Art = e.GrandparentArt
+	case it.ParentID != nil && rel.parents[*it.ParentID].ArtKey != "":
+		e.Art = keyFor(*it.ParentID) + "/art"
 	}
 	if section != nil {
 		e.LibrarySectionID, e.LibrarySectionTitle = section.ID, section.Title
