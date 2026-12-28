@@ -183,11 +183,29 @@ func (c *Cache) Fetch(ctx context.Context, url string) (string, error) {
 		return "", fmt.Errorf("fetch artwork: status %d", resp.StatusCode)
 	}
 
+	if err := c.Keep(key, resp.Body); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// Has reports whether a picture is stored under this key.
+func (c *Cache) Has(key string) bool {
+	_, err := os.Stat(c.originalPath(key))
+	return err == nil
+}
+
+// Keep stores a picture somebody else is downloading, for a caller whose
+// request needs more than an address: another server's posters are behind a
+// credential that belongs in that caller's own client and not in this one.
+func (c *Cache) Keep(key string, from io.Reader) error {
+	path := c.originalPath(key)
+
 	// Written to a temporary name and renamed, so an interrupted download
 	// cannot leave a truncated image that looks cached forever.
 	tmp, err := os.CreateTemp(filepath.Dir(path), "part-")
 	if err != nil {
-		return "", fmt.Errorf("artwork cache: %w", err)
+		return fmt.Errorf("artwork cache: %w", err)
 	}
 	defer os.Remove(tmp.Name())
 
@@ -196,29 +214,29 @@ func (c *Cache) Fetch(ctx context.Context, url string) (string, error) {
 	// error page, answers with HTML and a cheerful status. Storing that
 	// would be a poster that is a file on disk and a blank square forever.
 	lead := make([]byte, sniffBytes)
-	read, err := io.ReadFull(io.LimitReader(resp.Body, sniffBytes), lead)
+	read, err := io.ReadFull(io.LimitReader(from, sniffBytes), lead)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
 		tmp.Close()
-		return "", fmt.Errorf("fetch artwork: %w", err)
+		return fmt.Errorf("read artwork: %w", err)
 	}
 	lead = lead[:read]
 	if !IsImage(lead) {
 		tmp.Close()
-		return "", ErrNotAnImage
+		return ErrNotAnImage
 	}
 
-	body := io.MultiReader(bytes.NewReader(lead), resp.Body)
+	body := io.MultiReader(bytes.NewReader(lead), from)
 	if _, err := io.Copy(tmp, io.LimitReader(body, maxImageBytes)); err != nil {
 		tmp.Close()
-		return "", fmt.Errorf("store artwork: %w", err)
+		return fmt.Errorf("store artwork: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("store artwork: %w", err)
+		return fmt.Errorf("store artwork: %w", err)
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
-		return "", fmt.Errorf("store artwork: %w", err)
+		return fmt.Errorf("store artwork: %w", err)
 	}
-	return key, nil
+	return nil
 }
 
 // Store keeps an image that came out of another file — a cover embedded in a

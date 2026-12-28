@@ -201,7 +201,7 @@ func (r *Runner) Start(ctx context.Context, kind Kind, sectionID int64) (Job, er
 	return r.launch(ctx, kind, target, work)
 }
 
-// StartImport begins bringing a Plex server's watch history and lists over.
+// StartImport begins bringing over what a Plex server knows.
 //
 // Apart from Start because it needs to be told things: which server, and
 // whose account here it is for. The token lives as long as the job does and
@@ -210,7 +210,7 @@ func (r *Runner) StartImport(ctx context.Context, opts fromplex.Options) (Job, e
 	if err := fromplex.Check(opts); err != nil {
 		return Job{}, fmt.Errorf("%w: %s", ErrUnavailable, err)
 	}
-	opts.DB = r.DB
+	opts.DB, opts.Artwork = r.DB, r.Artwork
 	return r.launch(ctx, KindImport, opts.User.Username, func(ctx context.Context, rep report) error {
 		result, err := fromplex.Run(ctx, opts, fromplex.Report(rep))
 		if err != nil {

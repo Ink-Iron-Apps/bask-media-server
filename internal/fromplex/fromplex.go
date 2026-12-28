@@ -2,6 +2,9 @@
 // what has been watched and when, how far into things people are, and the
 // playlists and collections somebody arranged by hand.
 //
+// It can bring over the posters, summaries and credits as well, so a library
+// has them without a key for any metadata service.
+//
 // None of it is on disk beside the media, so it is the part of moving that a
 // scan cannot do. The two libraries are matched by file path, which is the one
 // thing both servers read from the same place, and which cannot confuse two
@@ -22,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inknironapps/bask-media-server/internal/artwork"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 	"github.com/inknironapps/bask-media-server/internal/store"
 )
@@ -41,8 +45,16 @@ type Options struct {
 	Address string
 	Token   string
 
-	// User is the account on this server that it all belongs to.
+	// User is the account on this server that the household half belongs to.
 	User domain.User
+
+	// Household is what somebody did: watched state, history and lists.
+	// Details is what Plex knows about the things themselves.
+	Household bool
+	Details   bool
+
+	// Artwork is where pictures are kept. Nil brings over the words alone.
+	Artwork *artwork.Cache
 }
 
 // Result is what came over, and what did not.
@@ -58,22 +70,27 @@ type Result struct {
 	Collections int
 	Smart       int // smart lists left behind
 	Dropped     int // list entries for something not here
+	Described   int // things given details they did not have
+	Pictures    int
+	Lost        int // pictures Plex could not supply
 }
 
 // String is the line somebody reads when it is over.
 func (r Result) String() string {
-	parts := []string{
-		fmt.Sprintf("%d watched or started", r.Progress),
-		fmt.Sprintf("%d plays", r.Plays),
-		fmt.Sprintf("%d favourites", r.Favourites),
-		fmt.Sprintf("%d playlists", r.Playlists),
-		fmt.Sprintf("%d collections", r.Collections),
-	}
+	parts := []string{fmt.Sprintf("%d files matched", r.Matched)}
 	add := func(count int, what string) {
 		if count > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", count, what))
 		}
 	}
+	add(r.Progress, "watched or started")
+	add(r.Plays, "plays")
+	add(r.Favourites, "favourites")
+	add(r.Playlists, "playlists")
+	add(r.Collections, "collections")
+	add(r.Described, "given details")
+	add(r.Pictures, "pictures")
+	add(r.Lost, "pictures could not be copied")
 	add(r.Missing, "files are not in this library")
 	add(r.Dropped, "list entries left out because of that")
 	add(r.Smart, "smart lists left behind")
@@ -114,9 +131,16 @@ func Run(ctx context.Context, opts Options, report Report) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	for _, step := range []func(context.Context, []directory) error{
-		in.library, in.history, in.playlists, in.collections,
-	} {
+	steps := []func(context.Context, []directory) error{in.library}
+	if opts.Household {
+		steps = append(steps, in.history, in.playlists, in.collections)
+	}
+	if opts.Details {
+		// Last, because it is the slow one: a picture at a time, for hours
+		// in a large library, and it carries on where it stopped.
+		steps = append(steps, in.details)
+	}
+	for _, step := range steps {
 		if err := step(ctx, sections.Directory); err != nil {
 			return in.result, err
 		}
@@ -177,6 +201,9 @@ func (in *importer) leaves(ctx context.Context, rows []row, paths map[string]int
 		in.items[r.RatingKey] = id
 		matched = append(matched, id)
 		byItem[id] = r
+		if !in.Household {
+			continue
+		}
 
 		if p, any := progressOf(r); any {
 			p.UserID, p.ItemID = in.User.ID, id

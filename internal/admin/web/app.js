@@ -2676,15 +2676,23 @@ function plexImportCard(users) {
     el('option', { value: String(account.id), text: account.username })));
   const mine = (users || []).find((account) => account.self);
   if (mine) user.value = String(mine.id);
+  const details = el('input', { type: 'checkbox', id: 'plex-details' });
+  const household = el('input', { type: 'checkbox', id: 'plex-household' });
+  details.checked = household.checked = true;
 
   return el('div', { class: 'card' },
     el('h2', { text: 'Bring over from Plex' }),
-    el('p', { class: 'muted', text: 'Copies what the owner of a Plex server has watched and when, how far into things '
-      + 'they are, their favourites, and the playlists and collections made by hand. Files are matched by their path, '
-      + 'so scan the same folders here first. Nothing on the Plex server is changed, and running this again adds only what is new.' }),
+    el('p', { class: 'muted', text: 'Files are matched by their path, so scan the same folders here first. Nothing on '
+      + 'the Plex server is changed, and running this again adds only what is new.' }),
+    el('label', { for: 'plex-details' }, details, ' Posters and details'),
+    el('p', { class: 'muted', text: 'Posters, summaries, genres, ratings and casts, so no key for a metadata service is '
+      + 'needed. Only gaps are filled. The pictures can take a few hours in a large library.' }),
+    el('label', { for: 'plex-household' }, household, ' Watch history and lists'),
+    el('p', { class: 'muted', text: 'What the owner of the Plex server has watched and when, how far into things they '
+      + 'are, their favourites, and the playlists and collections made by hand.' }),
     el('label', { for: 'plex-address', text: 'Address of the Plex server' }), address,
     el('label', { for: 'plex-token', text: 'Plex token' }), token,
-    el('label', { for: 'plex-user', text: 'Account here that it belongs to' }), user,
+    el('label', { for: 'plex-user', text: 'Account here that the history and lists belong to' }), user,
     el('p', { class: 'muted', text: 'The token is used for this once and not kept.' }),
     el('div', { class: 'row' }, el('button', {
       class: 'primary',
@@ -2694,6 +2702,7 @@ function plexImportCard(users) {
           try {
             await api('POST', '/import/plex', {
               address: address.value.trim(), token: token.value.trim(), userId: Number(user.value),
+              details: details.checked, household: household.checked,
             });
             token.value = '';
             toast('Bringing it over.');

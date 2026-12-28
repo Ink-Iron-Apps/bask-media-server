@@ -43,6 +43,23 @@ type row struct {
 	ViewedAt  int64 `json:"viewedAt"`
 	AccountID int64 `json:"accountID"`
 
+	// What Plex knows about the thing itself, which is only complete when it
+	// is asked for by key: a listing names three of a cast and no pictures.
+	Year          int    `json:"year"`
+	Thumb         string `json:"thumb"`
+	Art           string `json:"art"`
+	Studio        string `json:"studio"`
+	ContentRating string `json:"contentRating"`
+	Aired         string `json:"originallyAvailableAt"`
+	Genre         []tag  `json:"Genre"`
+	Director      []tag  `json:"Director"`
+	Writer        []tag  `json:"Writer"`
+	Producer      []tag  `json:"Producer"`
+	Role          []tag  `json:"Role"`
+	Guid          []struct {
+		ID string `json:"id"`
+	} `json:"Guid"`
+
 	// Smart is a boolean on a playlist and the string "1" on a collection.
 	Smart any `json:"smart"`
 
@@ -51,6 +68,13 @@ type row struct {
 			File string `json:"file"`
 		} `json:"Part"`
 	} `json:"Media"`
+}
+
+// tag is a word or a person. Role is the part an actor played.
+type tag struct {
+	Tag   string `json:"tag"`
+	Role  string `json:"role"`
+	Thumb string `json:"thumb"`
 }
 
 func (r row) smart() bool {
@@ -102,22 +126,12 @@ func (c *client) get(ctx context.Context, path string, query url.Values) (*answe
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	res, err := c.do(ctx, target, "application/json")
 	if err != nil {
 		return nil, err
 	}
-	// In a header and never in the address, which ends up in logs and errors.
-	req.Header.Set("X-Plex-Token", c.token)
-	req.Header.Set("Accept", "application/json")
-	res, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("ask Plex: %w", err)
-	}
 	defer res.Body.Close()
-	switch {
-	case res.StatusCode == http.StatusUnauthorized:
-		return nil, errors.New("Plex did not accept that token")
-	case res.StatusCode != http.StatusOK:
+	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("Plex answered %s with %d", path, res.StatusCode)
 	}
 	var body struct {
@@ -127,6 +141,38 @@ func (c *client) get(ctx context.Context, path string, query url.Values) (*answe
 		return nil, fmt.Errorf("that address did not answer %s like a Plex server", path)
 	}
 	return body.MediaContainer, nil
+}
+
+func (c *client) do(ctx context.Context, target, accept string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	// In a header and never in the address, which ends up in logs and errors.
+	req.Header.Set("X-Plex-Token", c.token)
+	req.Header.Set("Accept", accept)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("ask Plex: %w", err)
+	}
+	if res.StatusCode == http.StatusUnauthorized {
+		res.Body.Close()
+		return nil, errors.New("Plex did not accept that token")
+	}
+	return res, nil
+}
+
+// picture is the address of an image as a JPEG that fills this box.
+//
+// Always converted, even for one already the right size. Plex keeps WebP
+// files and calls them JPEG, and this server cannot read one. It also means a
+// photograph of an actor, which Plex keeps on its own website, is asked of the
+// household's server like everything else.
+func (c *client) picture(from string, width, height int) string {
+	return c.base + "/photo/:/transcode?" + url.Values{
+		"url": {from}, "width": {strconv.Itoa(width)}, "height": {strconv.Itoa(height)},
+		"minSize": {"1"}, "upscale": {"0"}, "format": {"jpeg"},
+	}.Encode()
 }
 
 // each walks a list a page at a time.

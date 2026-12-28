@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inknironapps/bask-media-server/internal/artwork"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 	"github.com/inknironapps/bask-media-server/internal/fromplex"
 	"github.com/inknironapps/bask-media-server/internal/scan"
@@ -24,6 +25,22 @@ type house struct {
 	show  int64
 	ep    int64
 	opts  fromplex.Options
+
+	// noPictures is a Plex that answers everything but those.
+	noPictures bool
+}
+
+// described is what this Plex says about each thing when asked by key.
+var described = map[string]string{
+	"1": `{"ratingKey":"1","type":"movie","summary":"Twelve ships.","contentRating":"PG-13","studio":"Paramount",
+		"originallyAvailableAt":"2016-11-11","thumb":"/library/metadata/1/thumb/5","art":"/library/metadata/1/art/5",
+		"Guid":[{"id":"imdb://tt2543164"},{"id":"tmdb://329865"}],"Genre":[{"tag":"Drama"}],
+		"Director":[{"tag":"Denis Villeneuve"}],
+		"Role":[{"tag":"Amy Adams","role":"Louise Banks","thumb":"https://metadata.example/amy.jpg"},{"tag":"Jeremy Renner","role":"Ian"}]}`,
+	"2":  `{"ratingKey":"2","type":"movie","summary":"Potatoes.","contentRating":"tmdb"}`,
+	"10": `{"ratingKey":"10","type":"show","summary":"Dinosaurs.","contentRating":"TV-PG","thumb":"/library/metadata/10/thumb/5"}`,
+	"11": `{"ratingKey":"11","type":"season"}`,
+	"12": `{"ratingKey":"12","type":"episode","summary":"They crash.","thumb":"/library/metadata/12/thumb/5","art":"/library/metadata/10/art/5"}`,
 }
 
 // newHouse is a scanned library here, and a Plex server holding the same files
@@ -112,6 +129,22 @@ func newHouse(t *testing.T) *house {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if r.URL.Path == "/photo/:/transcode" {
+			if h.noPictures {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte("\xff\xd8\xff" + r.URL.Query().Get("url")))
+			return
+		}
+		if keys, found := strings.CutPrefix(r.URL.Path, "/library/metadata/"); found {
+			var rows []string
+			for _, key := range strings.Split(keys, ",") {
+				rows = append(rows, described[key])
+			}
+			fmt.Fprintf(w, `{"MediaContainer":{"Metadata":[%s]}}`, strings.Join(rows, ","))
+			return
+		}
 		body, found := answers[r.URL.Path]
 		if !found {
 			w.WriteHeader(http.StatusNotFound)
@@ -120,7 +153,7 @@ func newHouse(t *testing.T) *house {
 		fmt.Fprintf(w, `{"MediaContainer":{%s}}`, body)
 	}))
 	t.Cleanup(plex.Close)
-	h.opts = fromplex.Options{DB: db, Address: plex.URL + "/", Token: "secret", User: *user}
+	h.opts = fromplex.Options{DB: db, Address: plex.URL + "/", Token: "secret", User: *user, Household: true}
 	return h
 }
 
@@ -230,5 +263,105 @@ func TestAWrongTokenIsSaidPlainly(t *testing.T) {
 		if fromplex.Check(fromplex.Options{Address: address, Token: "x"}) == nil {
 			t.Errorf("%q was taken for an address", address)
 		}
+	}
+}
+
+func (h *house) item(t *testing.T, id int64) domain.Item {
+	t.Helper()
+	item, err := h.db.Item(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *item
+}
+
+func (h *house) wantDetails(t *testing.T) {
+	t.Helper()
+	cache, err := artwork.New(t.TempDir(), 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.opts.Household, h.opts.Details, h.opts.Artwork = false, true, cache
+}
+
+func TestPostersAndDetailsComeOverOnTheirOwn(t *testing.T) {
+	h := newHouse(t)
+	h.wantDetails(t)
+	ctx := context.Background()
+	got := h.run(t)
+	if want := (fromplex.Result{Matched: 3, Missing: 1, Described: 4, Pictures: 5}); got != want {
+		t.Errorf("result\n got %+v\nwant %+v", got, want)
+	}
+	if progress, err := h.db.Progress(ctx, h.user.ID, []int64{h.films["arrival"]}); err != nil || len(progress) != 0 {
+		t.Errorf("watch history came over without being asked for: %v (%v)", progress, err)
+	}
+
+	film := h.item(t, h.films["arrival"])
+	if film.Summary != "Twelve ships." || film.Rating != "PG-13" || film.Studio != "Paramount" ||
+		film.ProviderID != "329865" || fmt.Sprint(film.Genres) != "[Drama]" || film.Aired.Year() != 2016 {
+		t.Errorf("film = %+v", film)
+	}
+	for _, key := range []string{film.PosterKey, film.ArtKey} {
+		if key == "" || !h.opts.Artwork.Has(key) {
+			t.Errorf("picture %q was not kept", key)
+		}
+	}
+	credits, err := h.db.Credits(ctx, film.ID)
+	if err != nil || len(credits) != 3 {
+		t.Fatalf("credits = %+v (%v)", credits, err)
+	}
+	for _, credit := range credits {
+		if (credit.Name == "Amy Adams") != (credit.Thumb != "") {
+			t.Errorf("credit = %+v", credit)
+		}
+	}
+
+	if other := h.item(t, h.films["martian"]); other.Rating != "" || other.Summary != "Potatoes." {
+		t.Errorf("a source was taken for a rating: %+v", other)
+	}
+	episode := h.item(t, h.ep)
+	if episode.PosterKey == "" || episode.ArtKey != "" || episode.Rating != "TV-PG" {
+		t.Errorf("episode = %+v", episode)
+	}
+	if season, show := h.item(t, *episode.ParentID), h.item(t, h.show); show.PosterKey == "" || season.PosterKey != show.PosterKey {
+		t.Errorf("the season did not take its series' poster")
+	}
+
+	if again := h.run(t); again.Described != 0 || again.Pictures != 0 {
+		t.Errorf("a second run did %+v", again)
+	}
+}
+
+func TestDetailsFillGapsAndReplaceNothing(t *testing.T) {
+	h := newHouse(t)
+	h.wantDetails(t)
+	ctx := context.Background()
+	if err := h.db.SaveMetadata(ctx, h.films["arrival"], "7", "Ours.", "our-poster", ""); err != nil {
+		t.Fatal(err)
+	}
+	title := "My Martian"
+	if err := h.db.EditItem(ctx, h.films["martian"], store.Edit{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	h.run(t)
+	if film := h.item(t, h.films["arrival"]); film.Summary != "Ours." || film.PosterKey != "our-poster" ||
+		film.ProviderID != "7" || film.ArtKey == "" {
+		t.Errorf("film = %+v", film)
+	}
+	if film := h.item(t, h.films["martian"]); film.Summary != "" {
+		t.Errorf("something set by hand was changed: %+v", film)
+	}
+}
+
+func TestAPictureThatFailsIsAskedForAgain(t *testing.T) {
+	h := newHouse(t)
+	h.wantDetails(t)
+	h.noPictures = true
+	if got := h.run(t); got.Lost != 5 || got.Pictures != 0 || got.Described != 4 {
+		t.Errorf("without pictures: %+v", got)
+	}
+	h.noPictures = false
+	if got := h.run(t); got.Lost != 0 || got.Pictures != 5 {
+		t.Errorf("the next run: %+v", got)
 	}
 }

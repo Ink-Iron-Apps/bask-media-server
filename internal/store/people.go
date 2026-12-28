@@ -192,6 +192,33 @@ func replaceCreditsTx(ctx context.Context, tx execer, itemID int64, credits []Cr
 	return nil
 }
 
+// WithoutPictures is everybody credited here who has no photograph.
+func (d *DB) WithoutPictures(ctx context.Context) (map[string]bool, error) {
+	rows, err := d.sql.QueryContext(ctx, `SELECT name FROM people WHERE thumb_key = ''`)
+	if err != nil {
+		return nil, fmt.Errorf("read people: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string]bool)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("scan person: %w", err)
+		}
+		out[name] = true
+	}
+	return out, rows.Err()
+}
+
+// SetPicture gives somebody a photograph, unless they have one.
+func (d *DB) SetPicture(ctx context.Context, name, key string) error {
+	if _, err := d.sql.ExecContext(ctx,
+		`UPDATE people SET thumb_key = ? WHERE name = ? AND thumb_key = ''`, key, name); err != nil {
+		return fmt.Errorf("record a picture: %w", err)
+	}
+	return nil
+}
+
 // personID is the row for a name, created if this is the first credit to
 // mention them.
 func personID(ctx context.Context, tx execer, name string) (int64, error) {
