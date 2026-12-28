@@ -14,7 +14,10 @@
 import { hash, random } from "./crypto.js";
 import { clientAddress, fail, foldEmail, limit, looksLikeEmail, now, tooMany } from "./http.js";
 
-const COOKIE = "bask_session";
+// The prefix is a promise the browser keeps: only this host can have set it.
+// Servers have names under the same domain, and none of them may choose who
+// somebody is signed in as here.
+const COOKIE = "__Host-bask_session";
 // A month. Long enough not to be a nuisance, short enough that an abandoned
 // browser stops being a way in.
 const SESSION_LIFETIME = 30 * 24 * 60 * 60;

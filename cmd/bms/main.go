@@ -28,6 +28,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/artwork"
 	"github.com/inknironapps/bask-media-server/internal/cloud"
 	"github.com/inknironapps/bask-media-server/internal/detect"
+	"github.com/inknironapps/bask-media-server/internal/direct"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 	"github.com/inknironapps/bask-media-server/internal/enrich"
 	"github.com/inknironapps/bask-media-server/internal/ffprobe"
@@ -467,6 +468,7 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 	// until something asks it to, and an unclaimed server answers every
 	// question with "not linked". See docs/CLOUD-ACCOUNTS.md.
 	accounts := &cloud.Service{Values: db, Log: log}
+	outside := &direct.Service{Values: db, Names: accounts, Log: log}
 
 	api := &plexapi.Server{
 		Store: db, Log: log, Name: cfg.name, MachineID: machineID, Version: version,
@@ -547,6 +549,7 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 				BackupDir:   cfg.backupDir,
 				KeepBackups: cfg.keepBackups,
 				Cloud:       accounts,
+				Direct:      outside,
 			}
 			if transcoder != nil {
 				panel.Transcoding = transcoder.Sessions
@@ -579,6 +582,15 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 		servers = append(servers, listener(cfg.publicAddr, withoutAdmin(handler)))
 		log.Info("serving without the admin interface", "addr", cfg.publicAddr)
 	}
+
+	// Does nothing until it is turned on in the admin interface, which takes
+	// effect without a restart.
+	outside.Handler = withoutAdmin(handler)
+	outsideDone := make(chan struct{})
+	go func() {
+		defer close(outsideDone)
+		outside.Run(ctx)
+	}()
 
 	errs := make(chan error, len(servers))
 	log.Info("serving", "addr", cfg.addr, "machineIdentifier", machineID, "version", version,
@@ -624,6 +636,7 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 		for _, srv := range servers {
 			failed = errors.Join(failed, srv.Shutdown(shutdownCtx))
 		}
+		<-outsideDone
 		return failed
 	}
 }

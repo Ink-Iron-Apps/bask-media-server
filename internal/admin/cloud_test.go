@@ -12,6 +12,7 @@ import (
 
 	"github.com/inknironapps/bask-media-server/internal/cloud"
 	"github.com/inknironapps/bask-media-server/internal/cloudauth"
+	"github.com/inknironapps/bask-media-server/internal/direct"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 )
 
@@ -359,5 +360,31 @@ func TestInvitingSomebodyRemembersWhatTheyWillSee(t *testing.T) {
 	}
 	if got := h.list("/admin/api/cloud/invitations"); len(got) != 0 {
 		t.Fatalf("invitations = %v", got)
+	}
+}
+
+func TestADirectConnectionNeedsAClaimedServer(t *testing.T) {
+	h := newHarness(t)
+	fake := newAccountService(t)
+	withCloud(t, h, fake)
+	h.panel.Direct = &direct.Service{Values: h.db, Names: h.panel.Cloud}
+	h.signIn(h.adminToken)
+
+	on := map[string]any{"enabled": true}
+	if res, body := h.call(http.MethodPut, "/admin/api/cloud/direct", on); res.StatusCode != http.StatusConflict {
+		t.Fatalf("unclaimed answered %d %v", res.StatusCode, body)
+	}
+	if res, body := h.call(http.MethodPost, "/admin/api/cloud/claim", map[string]any{
+		"issuer": fake.server.URL, "token": "claim-abc", "name": "The house",
+	}); res.StatusCode != http.StatusOK {
+		t.Fatalf("claim answered %d %v", res.StatusCode, body)
+	}
+	if res, body := h.call(http.MethodPut, "/admin/api/cloud/direct", on); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("claimed answered %d %v", res.StatusCode, body)
+	}
+	_, status := h.call(http.MethodGet, "/admin/api/cloud", nil)
+	got, _ := status["direct"].(map[string]any)
+	if got["enabled"] != true || got["reachable"] != false || got["note"] == "" {
+		t.Errorf("direct is %v", got)
 	}
 }

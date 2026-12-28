@@ -2582,6 +2582,17 @@ function accountServiceCard(account) {
       id: 'cloud-addresses', rows: '3', spellcheck: 'false',
       placeholder: 'https://bask.example.com',
     });
+    addresses.value = (data.addresses || []).join('\n');
+    const direct = data.direct;
+    const directBox = el('input', { id: 'cloud-direct', type: 'checkbox' });
+    directBox.checked = !!(direct && direct.enabled);
+    directBox.addEventListener('change', async () => {
+      try {
+        await api('PUT', '/cloud/direct', { enabled: directBox.checked });
+        toast(directBox.checked ? 'Setting it up. Look back in a minute or two.' : 'Turned off.');
+        render();
+      } catch (err) { directBox.checked = !directBox.checked; failed(err); }
+    });
     return el('div', { class: 'card' },
       el('h2', { text: 'Bask account' }),
       el('table', {}, el('tbody', {},
@@ -2595,8 +2606,15 @@ function accountServiceCard(account) {
             : data.waiting + ' accounts are waiting to be allowed →' }))
         : el('p', { class: 'muted', text: 'Nobody is waiting. Invite people on the Users page, where you choose what they can watch.' }),
       el('h3', { text: 'Where this server can be reached' }),
+      direct ? el('div', {},
+        el('label', { for: 'cloud-direct', class: 'inline' }, directBox, ' Let people connect straight to this server from the internet'),
+        direct.enabled ? el('p', {},
+          el('span', { class: 'badge ' + (direct.reachable ? 'done' : 'failed'), text: direct.reachable ? 'reachable' : 'not reachable yet' }),
+          ' ' + (direct.note || ''),
+          direct.reachable && direct.address ? el('span', { class: 'mono', text: ' ' + direct.address }) : null) : null,
+        el('p', { class: 'muted', text: 'Asks your router to open one port, gets an encrypted address for it and gives that to the people you invite, ahead of anything below. Films go straight from this machine to theirs. The admin page is not reachable this way, but the server itself can be seen from the internet, and nobody gets in without an account you allowed.' })) : null,
       el('label', { for: 'cloud-addresses', text: 'One address per line' }), addresses,
-      el('p', { class: 'muted', text: 'The account service gives these to the people you invite, and Bask tries them in order. Only https addresses are used, so nobody\'s sign-in travels in the clear. Nothing here is proxied: reaching this server is still your arrangement -- a tunnel, a tailnet, a forwarded port.' }),
+      el('p', { class: 'muted', text: 'The account service gives these to the people you invite, and Bask tries them in order. Only https addresses are used, so nobody\'s sign-in travels in the clear. Put a tunnel or a relay of your own here: it is what they fall back on when a direct connection does not work.' }),
       el('div', { class: 'row' },
         el('button', {
           class: 'primary',

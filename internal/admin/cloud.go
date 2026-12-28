@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/inknironapps/bask-media-server/internal/cloud"
+	"github.com/inknironapps/bask-media-server/internal/direct"
 )
 
 // The Bask account service, as the administrator sees it: whether this server
@@ -27,6 +28,11 @@ type cloudView struct {
 	// Waiting is how many accounts have presented a verified identity and are
 	// waiting to be allowed. The number the administrator is here to act on.
 	Waiting int `json:"waiting"`
+
+	// Addresses is what somebody published by hand, and Direct the address
+	// this server works out for itself.
+	Addresses []string       `json:"addresses,omitempty"`
+	Direct    *direct.Status `json:"direct,omitempty"`
 }
 
 func (s *Server) cloudStatus(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +51,18 @@ func (s *Server) cloudStatus(w http.ResponseWriter, r *http.Request) {
 		public := link.Public()
 		out.Linked = true
 		out.Link = &public
+		if out.Addresses, err = s.Cloud.Addresses(r.Context()); err != nil {
+			s.fail(w, "read the published addresses", err)
+			return
+		}
+		if s.Direct != nil {
+			status, err := s.Direct.Status(r.Context())
+			if err != nil {
+				s.fail(w, "read the direct connection", err)
+				return
+			}
+			out.Direct = &status
+		}
 	}
 
 	users, err := s.DB.Users(r.Context())
@@ -101,6 +119,38 @@ func (s *Server) unlinkCloud(w http.ResponseWriter, r *http.Request) {
 	// The accounts a cloud identity created are left alone on purpose: they
 	// hold library grants somebody made, and deleting them would quietly undo
 	// that work. Nothing can authenticate as them while there is no link.
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setDirect opens this server's own door to the internet, or closes it. The
+// answer comes at once and the work goes on behind it: the status says how far
+// it has got.
+func (s *Server) setDirect(w http.ResponseWriter, r *http.Request) {
+	if s.Cloud == nil || s.Direct == nil {
+		writeError(w, http.StatusNotImplemented, "this server was built without direct connections")
+		return
+	}
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if body.Enabled {
+		link, err := s.Cloud.Link(r.Context())
+		if err != nil {
+			s.fail(w, "read the cloud link", err)
+			return
+		}
+		if link == nil {
+			writeError(w, http.StatusConflict, "claim this server first: its address comes from the account service")
+			return
+		}
+	}
+	if err := s.Direct.Set(r.Context(), body.Enabled); err != nil {
+		s.fail(w, "change the direct connection", err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

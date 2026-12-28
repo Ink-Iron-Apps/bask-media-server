@@ -26,6 +26,10 @@ export default defineConfig({
 			// deploy passes the commit through the environment and the config
 			// reads it here. Absent, /health reports "unknown" as it always did.
 			COMMIT: bindings.text(process.env.COMMIT ?? ""),
+			// Where servers that answer the internet themselves get their names.
+			// Nothing happens until the secret DNS_TOKEN is set as well.
+			DIRECT_DOMAIN: bindings.text("direct.baskmedia.app"),
+			DNS_ZONE: bindings.text("a25edfaef7d44bad72ad5409d9637b7d"),
 			DB: bindings.d1({
 				name: "bask-cloud",
 				id: "d8558e03-0cf4-4f9a-80cb-b5541c998231",

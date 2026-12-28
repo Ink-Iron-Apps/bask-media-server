@@ -33,6 +33,13 @@ const LinkKey = "cloud.link"
 // another.
 const BaskIssuer = "https://account.baskmedia.app"
 
+const (
+	// addressesKey is what somebody typed, and directKey the address the
+	// server worked out for itself.
+	addressesKey = "cloud.addresses"
+	directKey    = "cloud.direct"
+)
+
 // ErrNotLinked is every refusal that comes of this server not being claimed,
 // so a caller cannot mistake "no account service" for "that assertion is bad".
 var ErrNotLinked = errors.New("this server is not linked to an account service")
@@ -248,6 +255,10 @@ func (s *Service) Unlink(ctx context.Context) error {
 	if err := s.Values.SetServerValue(ctx, LinkKey, ""); err != nil {
 		return fmt.Errorf("clear cloud link: %w", err)
 	}
+	// The next claim starts with nothing published.
+	if err := s.Values.SetServerValue(ctx, directKey, ""); err != nil {
+		return fmt.Errorf("forget the direct address: %w", err)
+	}
 	s.loaded = true
 	s.link = nil
 	s.verifier = nil
@@ -275,8 +286,44 @@ func (s *Service) PublishAddresses(ctx context.Context, addresses []string) erro
 			cleaned = append(cleaned, trimmed)
 		}
 	}
+	direct, err := s.Values.ServerValue(ctx, directKey)
+	if err != nil {
+		return err
+	}
+	if err := s.publish(ctx, link, direct, cleaned); err != nil {
+		return err
+	}
+	// Remembered here because the service is told the whole list every time,
+	// and the direct address changes without anybody typing the rest again.
+	encoded, err := json.Marshal(cleaned)
+	if err != nil {
+		return fmt.Errorf("remember the addresses: %w", err)
+	}
+	return s.Values.SetServerValue(ctx, addressesKey, string(encoded))
+}
+
+// Addresses is what somebody published by hand.
+func (s *Service) Addresses(ctx context.Context) ([]string, error) {
+	raw, err := s.Values.ServerValue(ctx, addressesKey)
+	if err != nil || raw == "" {
+		return nil, err
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// publish sends the whole list, the direct address first: it is the one with
+// nothing in the way, and a client tries them in order.
+func (s *Service) publish(ctx context.Context, link *Link, direct string, typed []string) error {
+	addresses := typed
+	if direct != "" {
+		addresses = append([]string{direct}, typed...)
+	}
 	return s.call(ctx, http.MethodPut, link.Issuer+"/servers/"+url.PathEscape(link.ServerID)+"/addresses",
-		link.Secret, map[string]any{"addresses": cleaned}, nil)
+		link.Secret, map[string]any{"addresses": addresses}, nil)
 }
 
 // Verify checks an assertion and returns what it says.
@@ -377,6 +424,10 @@ func (s *Service) fetchKeys(ctx context.Context, base string) ([]cloudauth.Key, 
 // message where it sent one, because "that claim token is not good any more"
 // is what the administrator needs to read.
 func (s *Service) call(ctx context.Context, method, endpoint, bearer string, body any, out any) error {
+	return s.callWith(ctx, s.client(), method, endpoint, bearer, body, out)
+}
+
+func (s *Service) callWith(ctx context.Context, client *http.Client, method, endpoint, bearer string, body any, out any) error {
 	var reader io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -397,7 +448,7 @@ func (s *Service) call(ctx context.Context, method, endpoint, bearer string, bod
 	}
 	request.Header.Set("Accept", "application/json")
 
-	response, err := s.client().Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return fmt.Errorf("reach the account service: %w", err)
 	}

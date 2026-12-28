@@ -92,7 +92,8 @@ server table, not the library.
 
 The addresses are whatever reaches that server: a tailnet name, a tunnel
 hostname, a bare address and port. The service stores them and hands them out;
-it never connects to them, so it never learns whether they work. A client tries
+it never connects to them, so it never learns whether they work (the one
+exception is [a name it gave out itself](#a-name-for-a-server)). A client tries
 them in order and remembers which one answered.
 
 ## Inviting somebody
@@ -285,6 +286,32 @@ Passwords are PBKDF2-HMAC-SHA256 at 600,000 iterations with a per-account salt,
 which is what the Workers runtime can do natively and what OWASP asks for when
 it is what you have. Tokens, secrets and invitation codes are 32 bytes of
 `crypto.getRandomValues`, stored only as SHA-256.
+
+## A name for a server
+
+A client only signs in over an encrypted connection, which takes a certificate,
+which takes a name. A server that is asked to answer the internet itself (see
+[REMOTE-ACCESS.md](REMOTE-ACCESS.md#a-direct-connection)) gets one from here,
+authenticated with its own secret:
+
+| Route | What |
+|---|---|
+| `PUT /servers/{id}/direct` | points the server's name at the address the call came from |
+| `PUT /servers/{id}/direct/proof` | publishes the record a certificate authority looks for |
+| `POST /servers/{id}/direct/check` | tries `https://<name>:<port>/identity` and says whether it answered |
+| `DELETE /servers/{id}/direct` | takes the name away |
+
+The name is made from a hash of the server's id, so nothing is stored for it,
+and it cannot be pointed anywhere but where the server is. The certificate and
+its key are made on the server and never come here. The check is the one time
+this service connects to a server, and only to that name.
+
+It needs the secret `DNS_TOKEN`, a Cloudflare token that may edit the DNS of
+the one zone named in `DNS_ZONE` and nothing else. Without it these routes
+answer 501 and everything else works.
+
+Because servers have names under the same domain as this service, its browser
+cookie carries the `__Host-` prefix, which stops any of them setting it.
 
 ## Rate limits
 

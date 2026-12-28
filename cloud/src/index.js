@@ -22,6 +22,7 @@ import {
   signAssertion,
   userCode,
 } from "./crypto.js";
+import { directRoute } from "./direct.js";
 import { useOperations, webRoute } from "./web.js";
 import {
   bearer,
@@ -118,6 +119,10 @@ async function route(request, env, url) {
     if (method === "POST" && rest === "/invitations") return invite(request, env, serverID);
     if (method === "GET" && rest === "/members") return members(request, env, serverID);
     if (method === "POST" && rest === "/assertion") return assertion(request, env, serverID);
+    if (rest === "/direct" || rest.startsWith("/direct/")) {
+      if (!(await serverFor(request, env, serverID))) return fail(401, "that is not this server's secret");
+      return directRoute(request, env, serverID, method, rest.slice("/direct".length));
+    }
     const member = rest.match(/^\/members\/([A-Za-z0-9_-]{1,64})$/);
     if (method === "DELETE" && member) return removeMember(request, env, serverID, member[1]);
   }

@@ -510,7 +510,7 @@ size.
 ## Away from home
 
 No port has to be opened on the router.
-[docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md) has three ways to do it, from
+[docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md) has several ways to do it, from
 Tailscale, which is free and private, to running a relay of your own so that
 viewers need nothing but Bask.
 

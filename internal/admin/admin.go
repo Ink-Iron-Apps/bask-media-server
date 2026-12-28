@@ -30,6 +30,7 @@ import (
 
 	"github.com/inknironapps/bask-media-server/internal/artwork"
 	"github.com/inknironapps/bask-media-server/internal/cloud"
+	"github.com/inknironapps/bask-media-server/internal/direct"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 	"github.com/inknironapps/bask-media-server/internal/httpsession"
 	"github.com/inknironapps/bask-media-server/internal/importing"
@@ -100,6 +101,10 @@ type Server struct {
 	// them has a claim button.
 	Cloud *cloud.Service
 
+	// Direct answers the internet itself, for the people the account service
+	// sends. Nil where there is nothing to do that with.
+	Direct *direct.Service
+
 	// Started is when the process came up, for the uptime on the status page.
 	// Zero means the first request sets it.
 	Started time.Time
@@ -161,6 +166,7 @@ func (s *Server) Handler() http.Handler {
 	authed("POST /admin/api/cloud/claim", s.claimCloud)
 	authed("DELETE /admin/api/cloud", s.unlinkCloud)
 	authed("PUT /admin/api/cloud/addresses", s.publishCloudAddresses)
+	authed("PUT /admin/api/cloud/direct", s.setDirect)
 	authed("GET /admin/api/cloud/invitations", s.cloudInvitations)
 	authed("POST /admin/api/cloud/invitations", s.inviteToCloud)
 	authed("DELETE /admin/api/cloud/invitations/{email}", s.withdrawInvitation)

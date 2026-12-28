@@ -2,19 +2,62 @@
 
 At home, a device finds BMS by its address on the network and nothing here is
 needed. Away from home, something has to carry the connection to the machine
-BMS runs on. The usual answer is to forward a port on the router. This page is
-for when you cannot, because the router is not yours, or the internet provider
-shares one address between many homes, or you would rather not.
-
-None of these need a port opened at home. In each one the home machine makes
-an outgoing connection, which almost every network allows.
+BMS runs on. Try [a direct connection](#a-direct-connection) first. The rest of
+this page is for when that cannot work, because the router is not yours, or the
+internet provider shares one address between many homes, or you would rather
+not have a port open. In each of those the home machine makes an outgoing
+connection, which almost every network allows.
 
 | | Viewers install something | Costs money | Good for |
 |---|---|---|---|
+| [A direct connection](#a-direct-connection) | No | No | Sharing with people in other homes, at full speed |
 | [Tailscale](#tailscale) | Yes, on every device | No, for a household | Most people |
 | [Tailscale with your own relay](#tailscale-with-your-own-relay) | Yes, on every device | A small rented server | Tailscale works but is slow |
 | [Tailscale Funnel](#tailscale-funnel) | No | No | Sharing with people in other homes |
 | [Your own public relay](#your-own-public-relay) | No | A small rented server and a domain name | Televisions, relatives, borrowed devices |
+
+## A direct connection
+
+BMS can do the whole of this itself. It needs a server claimed with a
+[Bask account](CLOUD-ACCOUNTS.md) and a router with UPnP turned on, which many
+have.
+
+In the BMS admin page, under Settings, find "Bask account" and tick "Let people
+connect straight to this server from the internet". BMS then:
+
+1. asks the account service for a name that points at your home's address;
+2. gets a certificate for that name from Let's Encrypt, so the connection is
+   encrypted from end to end;
+3. asks the router to let one port through, a random one that is the same from
+   then on;
+4. has the account service try it from outside, and gives the address to the
+   people you invited only if that worked.
+
+It checks every ten minutes, so a new address from your internet provider is
+followed by itself. Films go straight from your machine to theirs.
+
+**This makes BMS reachable from the internet.** The admin page is not served
+there, and nobody gets in without an account you allowed, but the server can be
+seen. The name it gets is made of random letters, and certificates are public
+records, so do not think of the name as a secret.
+
+If it says it is not reachable:
+
+- **No router answered.** Turn on UPnP in the router's settings, or forward the
+  port BMS names to this machine by hand. BMS notices either.
+- **The router opened the port and nothing got through.** A firewall on this
+  machine is the usual reason. On Windows, as an administrator:
+
+  ```
+  netsh advfirewall firewall add rule name="Bask Media Server" dir=in action=allow program="C:\path\to\bms.exe" enable=yes
+  ```
+
+- **The provider shares one address between several households.** No setting at
+  home can change that. Use [Funnel](#tailscale-funnel) or
+  [your own relay](#your-own-public-relay).
+
+An address from one of the sections below can be published as well. Bask tries
+the direct one first and falls back to the others.
 
 ## Tailscale
 
