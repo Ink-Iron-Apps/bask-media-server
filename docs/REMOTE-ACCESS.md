@@ -13,6 +13,7 @@ an outgoing connection, which almost every network allows.
 |---|---|---|---|
 | [Tailscale](#tailscale) | Yes, on every device | No, for a household | Most people |
 | [Tailscale with your own relay](#tailscale-with-your-own-relay) | Yes, on every device | A small rented server | Tailscale works but is slow |
+| [Tailscale Funnel](#tailscale-funnel) | No | No | Sharing with people in other homes |
 | [Your own public relay](#your-own-public-relay) | No | A small rented server and a domain name | Televisions, relatives, borrowed devices |
 
 ## Tailscale
@@ -39,6 +40,37 @@ through a shared relay of its own, which is free and can be too slow for video.
 `tailscale status` on either machine shows `direct` or `relay` beside the other
 one while something is playing. If it stays on `relay` and playback stutters,
 use the next section.
+
+## Tailscale Funnel
+
+[Funnel](https://tailscale.com/docs/features/tailscale-funnel) gives BMS an
+address anybody can open, with nothing to install on their side and no port
+opened at home. This is the one to use with
+[invitations](CLOUD-ACCOUNTS.md). It makes BMS reachable from the internet:
+nobody gets in without an account or a token, but the sign-in page can be seen.
+
+1. Give BMS a second address that has no admin page, by adding this to its
+   settings file and restarting it:
+
+   ```
+   public-addr = 127.0.0.1:32501
+   ```
+
+2. On the same machine, as an administrator, point Funnel at that address and
+   not at the usual one:
+
+   ```
+   tailscale funnel --bg --https=8443 http://127.0.0.1:32501
+   ```
+
+   Funnel can use ports 443, 8443 and 10000 only. The first time, it asks you
+   to allow Funnel for your network.
+3. In the BMS admin page, under Settings, publish the address it printed, such
+   as `https://media.tail1234.ts.net:8443`.
+
+Everything goes through Tailscale's servers, which cannot read it. They limit
+the speed and do not say to what, so try a film before you invite anybody.
+`tailscale funnel --https=8443 off` closes it again.
 
 ## Tailscale with your own relay
 

@@ -68,6 +68,7 @@ func main() {
 	var (
 		dbPath      = flag.String("db", "bms.db", "path to the library database")
 		addr        = flag.String("addr", "127.0.0.1:32500", "address to listen on")
+		publicAddr  = flag.String("public-addr", "", "a second address to listen on, with no admin interface, for whatever puts this server on the internet to point at")
 		name        = flag.String("name", "Bask Media Server", "name clients show for this server")
 		memLimit    = flag.Int64("mem-limit", 256, "soft memory ceiling in MiB; the collector works harder near it")
 		scanNow     = flag.Bool("scan", false, "scan every section before serving")
@@ -154,6 +155,7 @@ func main() {
 	if err := run(context.Background(), log, runConfig{
 		dbPath:      *dbPath,
 		addr:        *addr,
+		publicAddr:  *publicAddr,
 		name:        *name,
 		scanNow:     *scanNow,
 		probe:       *probe,
@@ -183,6 +185,7 @@ func main() {
 type runConfig struct {
 	dbPath     string
 	addr       string
+	publicAddr string
 	name       string
 	scanNow    bool
 	probe      bool
@@ -566,26 +569,24 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 		handler = root
 	}
 
-	srv := &http.Server{
-		Addr:              cfg.addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		// No write timeout on purpose: a response here can be a two-hour film
-		// streaming at the speed the client plays it, and a write deadline
-		// would cut it off mid-sentence.
-		IdleTimeout: 2 * time.Minute,
+	servers := []*http.Server{listener(cfg.addr, handler)}
+	if cfg.publicAddr != "" {
+		servers = append(servers, listener(cfg.publicAddr, withoutAdmin(handler)))
+		log.Info("serving without the admin interface", "addr", cfg.publicAddr)
 	}
 
-	errs := make(chan error, 1)
-	go func() {
-		log.Info("serving", "addr", cfg.addr, "machineIdentifier", machineID, "version", version,
-			"admin", cfg.adminUI, "web", cfg.webUI)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errs <- err
-			return
-		}
-		errs <- nil
-	}()
+	errs := make(chan error, len(servers))
+	log.Info("serving", "addr", cfg.addr, "machineIdentifier", machineID, "version", version,
+		"admin", cfg.adminUI, "web", cfg.webUI)
+	for _, srv := range servers {
+		go func() {
+			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errs <- err
+				return
+			}
+			errs <- nil
+		}()
+	}
 
 	go reportMemory(ctx, log)
 	go recordOnSchedule(ctx, recorder, playing)
@@ -614,8 +615,38 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 		recorder.Flush(playing.List())
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdownCtx)
+		var failed error
+		for _, srv := range servers {
+			failed = errors.Join(failed, srv.Shutdown(shutdownCtx))
+		}
+		return failed
 	}
+}
+
+func listener(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		// No write timeout on purpose: a response here can be a two-hour film
+		// streaming at the speed the client plays it, and a write deadline
+		// would cut it off mid-sentence.
+		IdleTimeout: 2 * time.Minute,
+	}
+}
+
+// withoutAdmin is everything the server does except the admin interface.
+//
+// A separate listener rather than a rule about where a request came from: a
+// tunnel or a proxy makes every request look local, and a header saying
+// otherwise is one a stranger can write. The mux tidies a path before it
+// matches, so no spelling of /admin gets past it.
+func withoutAdmin(handler http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/admin", http.NotFound)
+	mux.HandleFunc("/admin/", http.NotFound)
+	mux.Handle("/", handler)
+	return mux
 }
 
 // ffmpegPath resolves the converter's binary: what was asked for, or

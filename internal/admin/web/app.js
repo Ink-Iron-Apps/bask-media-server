@@ -2513,7 +2513,7 @@ function accountServiceCard(account) {
   if (data.linked && data.link) {
     const addresses = el('textarea', {
       id: 'cloud-addresses', rows: '3', spellcheck: 'false',
-      placeholder: 'https://bask.example.com\nhttp://192.168.1.10:32400',
+      placeholder: 'https://bask.example.com',
     });
     return el('div', { class: 'card' },
       el('h2', { text: 'Bask account' }),
@@ -2529,7 +2529,7 @@ function accountServiceCard(account) {
         : el('p', { class: 'muted', text: 'Nobody is waiting. Invite people on the Users page, where you choose what they can watch.' }),
       el('h3', { text: 'Where this server can be reached' }),
       el('label', { for: 'cloud-addresses', text: 'One address per line' }), addresses,
-      el('p', { class: 'muted', text: 'The service hands these to clients and never connects to them, so it never learns whether they work. A client tries them in order. Nothing here is proxied: reaching this server is still your arrangement -- a tunnel, a tailnet, a forwarded port.' }),
+      el('p', { class: 'muted', text: 'The account service gives these to the people you invite, and Bask tries them in order. Only https addresses are used, so nobody\'s sign-in travels in the clear. Nothing here is proxied: reaching this server is still your arrangement -- a tunnel, a tailnet, a forwarded port.' }),
       el('div', { class: 'row' },
         el('button', {
           class: 'primary',
