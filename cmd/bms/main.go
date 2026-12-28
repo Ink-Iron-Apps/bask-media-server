@@ -232,6 +232,9 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 	// alive with a closed port and an empty log is the hardest kind of
 	// problem to look at, and this is one line.
 	log.Info("opening the library database", "path", cfg.dbPath)
+	if read, took := store.Warm(ctx, cfg.dbPath); took > time.Second {
+		log.Info("read the library database ahead", "bytes", read, "elapsed", took.Round(time.Millisecond))
+	}
 	db, err := store.Open(ctx, cfg.dbPath)
 	if err != nil {
 		return err

@@ -911,6 +911,10 @@ var migrations = []string{
 		kept          INTEGER NOT NULL DEFAULT 0
 	)`,
 	`CREATE INDEX found_collections_collection ON found_collections(collection_id)`,
+
+	// Migration: what is new in one library, which every home screen asks
+	// for, without reading and sorting the whole of it.
+	`CREATE INDEX items_section_kind_added ON items(section_id, kind, added_at)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {
