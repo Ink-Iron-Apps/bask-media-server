@@ -140,3 +140,37 @@ func TestChosenChaptersSurviveARescan(t *testing.T) {
 		t.Errorf("a file is not a book: %v", err)
 	}
 }
+
+func TestProgressInFilesComesOverAsAPlaceInTheBook(t *testing.T) {
+	ctx := context.Background()
+	db, user, book, files := aBook(t)
+	bring := func(at int64, progress ...domain.Progress) *domain.Progress {
+		t.Helper()
+		for i := range progress {
+			progress[i].UserID, progress[i].UpdatedAt = user, time.Unix(at, 0)
+		}
+		if _, err := db.ImportProgress(ctx, progress); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.Book(ctx, user, book.Item.ID)
+		if err != nil || got.Progress == nil {
+			t.Fatalf("no place in the book: %v", err)
+		}
+		return got.Progress
+	}
+	heard := func(file int) domain.Progress {
+		return domain.Progress{ItemID: files[file].Item.ID, Offset: files[file].Item.Duration, Duration: files[file].Item.Duration, Watched: true}
+	}
+	if got := bring(1000, heard(1), heard(0)); got.Offset != 30*time.Minute || got.Watched {
+		t.Errorf("two files heard is %+v, want 30m", got)
+	}
+	if got := bring(2000, domain.Progress{ItemID: files[2].Item.ID, Offset: 4 * time.Minute}); got.Offset != 34*time.Minute {
+		t.Errorf("four minutes into the third is %+v, want 34m", got)
+	}
+	if got := bring(500, heard(0)); got.Offset != 34*time.Minute {
+		t.Errorf("something older moved the place to %s", got.Offset)
+	}
+	if got := bring(3000, heard(2)); !got.Watched {
+		t.Errorf("the last file heard is %+v", got)
+	}
+}

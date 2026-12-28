@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,6 +50,50 @@ func (d *DB) ItemsByPath(ctx context.Context) (map[string]int64, error) {
 // Anything already recorded here more recently is left alone, so importing
 // again, or after having started to use this server, takes nothing back.
 func (d *DB) ImportProgress(ctx context.Context, entries []domain.Progress) (int, error) {
+	written, err := d.importProgress(ctx, entries)
+	if err != nil || written == 0 {
+		return written, err
+	}
+	books, err := d.placesInBooks(ctx, entries)
+	if err != nil {
+		return written, err
+	}
+	// Not counted: they are the same listening, said once for the book.
+	_, err = d.importProgress(ctx, books)
+	return written, err
+}
+
+// placesInBooks is how far each audiobook has been listened to, from progress
+// in its files. A server that keeps books as albums has a place in every file,
+// and the one heard last is where somebody is.
+func (d *DB) placesInBooks(ctx context.Context, entries []domain.Progress) ([]domain.Progress, error) {
+	type listener struct{ user, book int64 }
+	latest := map[listener]domain.Progress{}
+	for _, entry := range entries {
+		part, err := d.bookPart(ctx, entry.ItemID)
+		if err != nil {
+			return nil, err
+		}
+		place, moved := part.inBook(entry)
+		if !moved {
+			continue
+		}
+		place.UpdatedAt = entry.UpdatedAt
+		if domain.BookFinished(place.Offset, place.Duration) {
+			place.Watched, place.ViewCount = true, 1
+		}
+		who := listener{entry.UserID, part.bookID}
+		had, found := latest[who]
+		// Files marked heard in one go share a moment, and the furthest of
+		// them is the one that counts.
+		if by := place.UpdatedAt.Compare(had.UpdatedAt); !found || by > 0 || by == 0 && place.Offset > had.Offset {
+			latest[who] = place
+		}
+	}
+	return slices.Collect(maps.Values(latest)), nil
+}
+
+func (d *DB) importProgress(ctx context.Context, entries []domain.Progress) (int, error) {
 	return d.importing(ctx, "progress",
 		`INSERT INTO progress (user_id, item_id, offset_ms, duration_ms, watched, view_count, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)
