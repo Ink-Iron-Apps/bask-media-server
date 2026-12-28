@@ -468,6 +468,13 @@ Thumbnail caches are skipped by name (`@eaDir`, `.thumbnails` and the hidden
 folders), or a library would gain a second copy of itself at a quarter of the
 size.
 
+## Away from home
+
+No port has to be opened on the router.
+[docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md) has three ways to do it, from
+Tailscale, which is free and private, to running a relay of your own so that
+viewers need nothing but Bask.
+
 ## Two APIs, one library
 
 BMS answers in two vocabularies over the same rows.
