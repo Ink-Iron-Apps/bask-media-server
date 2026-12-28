@@ -14,6 +14,7 @@ and the Plex vocabulary never reaches storage or scanning.
   the usual renamers already produce
 - Sections, items, seasons, episodes, search and Continue Watching
 - Playback by direct play, with HTTP range requests so seeking works
+- Audiobook libraries, with series, narrators, chapters and one place per book
 - Playback progress, resume offsets and watched state, per user
 - Local accounts and tokens; the first run prints an admin token once
 - Libraries per account and per device: an account is given some of the
@@ -439,6 +440,32 @@ and Vorbis play as they are in a current browser; the formats MP4 cannot carry
 — WMA, Monkey's Audio, WavPack — are re-encoded, which for audio costs a
 fraction of a core.
 
+## Audiobooks
+
+An audiobook library is the kind to choose for books read aloud. The layouts
+read are Audiobookshelf's:
+
+```
+Author/Series/3 Title [B0CQ328WSQ]/…
+Author/Title/…
+Author/Title.m4b
+```
+
+- **One place per book**, however many files it is in, counted from its
+  beginning. A book is finished in its last minute rather than nine tenths of
+  the way through, which in a thirty hour book is three hours too soon.
+- **Details from beside the book.** `metadata.json` as Audiobookshelf writes
+  it, then the `<title>.metadata.json` a downloader keeps from Audible, then
+  the files' own tags: subtitle, narrators, series, publisher, description,
+  genres and chapters. Nothing is looked up online.
+- **Chapters across files.** A list beside the book comes first, then the
+  chapters inside its files, and otherwise each file is one.
+- **Moving or renaming a book's folder keeps it the same book**, with
+  everybody's place in it. Two readings of one novel are two books.
+
+To a client that knows nothing of audiobooks this is a music library, with
+authors for artists and books for albums. Bask asks for whole books instead.
+
 ## Photographs
 
 The folder tree *is* the metadata. People file photographs in folders that
@@ -542,6 +569,30 @@ If they run somewhere that sees the files under another path, such as a
 container with `/media/movies` where BMS has `P:\Movies`, the path mapping
 fields can be filled in but do not have to be. BMS looks for the folder by name
 under each of its own library folders.
+
+### Spokarr
+
+Spokarr requests audiobooks and expects an Audiobookshelf server. BMS answers
+the part of Audiobookshelf's API that it uses, so it is set up as if it were
+one:
+
+```
+URL            where BMS is, with /audiobookshelf on the end
+Username       an administrator's username in BMS
+Password       one of that account's tokens
+Library mount  the audiobook library's folder as BMS writes it, with forward
+               slashes: S:/Audiobooks
+```
+
+It then finds what is already in the library, asks for a scan when a book
+arrives, and can tag it and correct its chapters. Two things differ from the
+real one. Accounts are not created from Spokarr, because an account here has
+tokens rather than a password: make them on the Users page. And only what a
+program managing books needs is here, so Audiobookshelf's own apps do not work
+with it. Bask is what plays the books.
+
+Looking up chapters sends the book's Audible id to Audnexus, which is where
+Audiobookshelf looks too, and only happens when Spokarr asks for it.
 
 ## Direct play first, and conversion when there is no other way
 

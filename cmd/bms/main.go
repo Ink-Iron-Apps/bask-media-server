@@ -38,6 +38,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/nowplaying"
 	"github.com/inknironapps/bask-media-server/internal/plexapi"
 	"github.com/inknironapps/bask-media-server/internal/scan"
+	"github.com/inknironapps/bask-media-server/internal/shelf"
 	"github.com/inknironapps/bask-media-server/internal/store"
 	"github.com/inknironapps/bask-media-server/internal/subsync"
 	"github.com/inknironapps/bask-media-server/internal/subtitles"
@@ -497,6 +498,8 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 	handler := http.Handler(api.Handler())
 	if cfg.adminUI || cfg.webUI || cfg.jellyfin {
 		root := http.NewServeMux()
+		// For the programs that look after audiobooks. See internal/shelf.
+		root.Handle(shelf.Prefix+"/", (&shelf.Server{Store: db, Log: log, Scan: runner}).Handler())
 		if cfg.jellyfin {
 			// A second presenter over the same library, for the clients that
 			// are told an address rather than an account — which is every
@@ -635,7 +638,8 @@ func listener(addr string, handler http.Handler) *http.Server {
 	}
 }
 
-// withoutAdmin is everything the server does except the admin interface.
+// withoutAdmin is everything the server does except the admin interface, and
+// what other programs manage audiobooks with.
 //
 // A separate listener rather than a rule about where a request came from: a
 // tunnel or a proxy makes every request look local, and a header saying
@@ -645,6 +649,7 @@ func withoutAdmin(handler http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/admin", http.NotFound)
 	mux.HandleFunc("/admin/", http.NotFound)
+	mux.HandleFunc(shelf.Prefix+"/", http.NotFound)
 	mux.Handle("/", handler)
 	return mux
 }
