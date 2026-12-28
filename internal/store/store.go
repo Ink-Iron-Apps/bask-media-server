@@ -852,6 +852,24 @@ var migrations = []string{
 	// off once, and one who needs them should not have to find out how.
 	`ALTER TABLE users ADD COLUMN subtitle_language TEXT NOT NULL DEFAULT 'eng'`,
 	`ALTER TABLE users ADD COLUMN audio_language TEXT NOT NULL DEFAULT ''`,
+
+	// Migration: whether each subtitle file is in time with its video, and
+	// the correction when it is not. See timings.go.
+	`CREATE TABLE subtitle_timings (
+		id               INTEGER PRIMARY KEY,
+		part_id          INTEGER NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+		path             TEXT NOT NULL,
+		part_size        INTEGER NOT NULL,
+		part_modified_at INTEGER NOT NULL,
+		size             INTEGER NOT NULL,
+		modified_at      INTEGER NOT NULL,
+		verdict          TEXT NOT NULL,
+		speed            REAL NOT NULL,
+		delay_ms         INTEGER NOT NULL,
+		refused          INTEGER NOT NULL DEFAULT 0,
+		checked_at       INTEGER NOT NULL,
+		UNIQUE (part_id, path)
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

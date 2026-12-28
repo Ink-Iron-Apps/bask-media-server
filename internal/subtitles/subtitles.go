@@ -91,8 +91,35 @@ func FormatOf(name string) Format {
 	}
 }
 
-// Text returns one subtitle in the format asked for.
+// Text returns one subtitle in the format asked for, moved to where the
+// speech is when that was measured and found to be elsewhere.
 func (c *Converter) Text(ctx context.Context, sub domain.Subtitle, want Format) ([]byte, Format, error) {
+	body, format, err := c.asWritten(ctx, sub, want)
+	if err != nil || !Corrected(sub) {
+		return body, format, err
+	}
+	return Retime(body, format, sub.Timing), format, nil
+}
+
+// Corrected reports whether a subtitle is shown at other times than its file
+// says: a correction was measured, and the file is still the one measured.
+func Corrected(sub domain.Subtitle) bool {
+	if !sub.External || !sub.Timing.Corrects() {
+		return false
+	}
+	info, err := os.Stat(sub.Path)
+	return err == nil && SameFile(info, sub.Timing)
+}
+
+// SameFile reports whether a file is as it was when its timing was measured.
+func SameFile(info os.FileInfo, timing domain.Timing) bool {
+	return info.Size() == timing.Size && info.ModTime().UnixMilli() == timing.ModifiedAt.UnixMilli()
+}
+
+// Read returns the text of a sidecar as it is written.
+func Read(path string) ([]byte, error) { return readCapped(path) }
+
+func (c *Converter) asWritten(ctx context.Context, sub domain.Subtitle, want Format) ([]byte, Format, error) {
 	if !sub.Text() {
 		return nil, "", ErrNotText
 	}

@@ -30,6 +30,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/metadata/tmdb"
 	"github.com/inknironapps/bask-media-server/internal/scan"
 	"github.com/inknironapps/bask-media-server/internal/store"
+	"github.com/inknironapps/bask-media-server/internal/subsync"
 )
 
 // TMDBProvider is the provider a server uses, resolved at the moment a pass
@@ -67,6 +68,8 @@ const (
 	KindEnrich Kind = "enrich"
 	// KindMarkers finds intros and credits by comparing a season's audio.
 	KindMarkers Kind = "markers"
+	// KindTiming listens whether subtitle files are in time.
+	KindTiming Kind = "timing"
 	// KindBackup writes a complete copy of the database beside it.
 	KindBackup Kind = "backup"
 	// KindImport brings over what a Plex server knows about a household.
@@ -135,6 +138,10 @@ type Runner struct {
 	// Printer fingerprints audio for marker detection. Nil means no ffmpeg,
 	// and a marker job refuses rather than pretending to run.
 	Printer detect.Printer
+
+	// Ear hears a video, to time its subtitles. Nil means no ffmpeg, and a
+	// timing job refuses.
+	Ear subsync.Ear
 
 	// BackupDir is where database copies are written. Empty means a folder
 	// beside the database.
@@ -347,6 +354,12 @@ func (r *Runner) prepare(ctx context.Context, kind Kind, sectionID int64) (func(
 		}
 		return r.markers, "", nil
 
+	case KindTiming:
+		if r.Ear == nil {
+			return nil, "", fmt.Errorf("%w: ffmpeg was not found, so audio cannot be read", ErrUnavailable)
+		}
+		return r.timing, "", nil
+
 	case KindBackup:
 		return r.backup, filepath.Base(r.backupDir()), nil
 	}
@@ -475,6 +488,33 @@ func (r *Runner) markers(ctx context.Context, rep report) error {
 		r.logger().Info("dropped fingerprints for files that have changed", "count", swept)
 	}
 	return nil
+}
+
+// timing listens whether the subtitle files are in time.
+func (r *Runner) timing(ctx context.Context, rep report) error {
+	counts, err := r.DB.TimingCounts(ctx)
+	if err != nil {
+		return err
+	}
+	checker := &subsync.Checker{DB: r.DB, Ear: r.Ear, Log: r.logger()}
+	checker.Progress = func(result subsync.Result) {
+		rep(timingNote(result), result.Checked, max(counts.Waiting, result.Checked))
+	}
+	result, err := checker.Run(ctx)
+	if err != nil {
+		return err
+	}
+	rep(timingNote(result), result.Checked, result.Checked)
+
+	if _, err := r.DB.SweepTimings(ctx); err != nil {
+		r.logger().Warn("could not sweep subtitle timings", "error", err)
+	}
+	return nil
+}
+
+func timingNote(result subsync.Result) string {
+	return fmt.Sprintf("%d subtitle%s, %d corrected, %d for something else",
+		result.Checked, plural(result.Checked), result.Moved, result.Unrelated)
 }
 
 func markerNote(result detect.Result) string {

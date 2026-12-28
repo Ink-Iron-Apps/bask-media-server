@@ -29,7 +29,11 @@ func BurnIn(all []domain.Subtitle, chosen domain.Subtitle) *playback.BurnIn {
 	if chosen.External {
 		// A sidecar is a file with one subtitle in it, so there is no index
 		// to count: the filter reads the file.
-		return &playback.BurnIn{Path: chosen.Path, Index: -1, Picture: !chosen.Text()}
+		burn := &playback.BurnIn{Path: chosen.Path, Index: -1, Picture: !chosen.Text()}
+		if !burn.Picture && Corrected(chosen) {
+			burn.Speed, burn.Delay = chosen.Timing.Speed, chosen.Timing.Delay
+		}
+		return burn
 	}
 	burn := &playback.BurnIn{Path: chosen.Path, Picture: !chosen.Text()}
 	if burn.Picture {

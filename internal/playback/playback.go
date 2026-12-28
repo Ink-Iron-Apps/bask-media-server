@@ -21,6 +21,7 @@ package playback
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/inknironapps/bask-media-server/internal/ffprobe"
 )
@@ -164,6 +165,11 @@ type BurnIn struct {
 	// Picture is true for a bitmap subtitle — PGS, VobSub — which has to be
 	// composited onto the frames rather than rendered as text.
 	Picture bool
+
+	// Speed and Delay show a line written at t at t/Speed + Delay, for a
+	// sidecar that was found to be out of time. Zero Speed means as written.
+	Speed float64
+	Delay time.Duration
 }
 
 // Burning reports whether this plan draws a subtitle into the picture.
@@ -179,7 +185,11 @@ func (b *BurnIn) Key() string {
 	if b == nil {
 		return ""
 	}
-	return fmt.Sprintf("%s#%d", b.Path, b.Index)
+	key := fmt.Sprintf("%s#%d", b.Path, b.Index)
+	if b.Speed > 0 {
+		key += fmt.Sprintf("@%.5f%+d", b.Speed, b.Delay.Milliseconds())
+	}
+	return key
 }
 
 // The largest picture that high dynamic range is brought down in. Every pixel

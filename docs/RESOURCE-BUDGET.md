@@ -12,6 +12,7 @@ that can be enforced.
 | Idle, library loaded | < 60 MB | HTTP listener, SQLite, nothing else awake |
 | Scanning 100k files | < 150 MB peak | Bounded workers, batched writes, no library-wide maps |
 | Four concurrent direct plays | < 120 MB | Kernel does the work; we hold 32 KiB per stream |
+| Checking subtitle timing | < 100 MB peak | One ffmpeg at a time, plus ~180 KiB of levels for the film being listened to |
 | Detecting markers in a season | < 100 MB peak | One ffmpeg per worker, plus ~19 KiB of fingerprint per end of per episode |
 | Admin web UI open | +0 MB server side | Static assets served from `go:embed`, no render process |
 | Watching in a browser | Same as any direct play | The page is embedded; the video is `http.ServeContent` over the same 32 KiB buffer |

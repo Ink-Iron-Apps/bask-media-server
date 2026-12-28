@@ -184,7 +184,7 @@ func TestAPassWithNoToolIsRefusedBeforeItStarts(t *testing.T) {
 	runner := &jobs.Runner{DB: db} // no ffmpeg, no provider
 	t.Cleanup(runner.Shutdown)
 
-	for _, kind := range []jobs.Kind{jobs.KindMarkers, jobs.KindEnrich} {
+	for _, kind := range []jobs.Kind{jobs.KindMarkers, jobs.KindEnrich, jobs.KindTiming} {
 		_, err := runner.Start(ctx, kind, 0)
 		if !errors.Is(err, jobs.ErrUnavailable) {
 			t.Errorf("%s returned %v, want ErrUnavailable", kind, err)

@@ -150,6 +150,10 @@ func (s *Server) streamsOf(ctx context.Context, it domain.Item) []mediaStream {
 			stream.DeliveryMethod = "External"
 			stream.DeliveryURL = fmt.Sprintf("/Videos/%s/%s/Subtitles/%d/Stream.vtt",
 				itemID(it.ID), itemID(sub.PartID), sub.ID)
+			if subtitles.Corrected(sub) {
+				// Another address for another text: see the Plex surface.
+				stream.DeliveryURL = strings.TrimSuffix(stream.DeliveryURL, "Stream.vtt") + "Stream.timed.vtt"
+			}
 		}
 		if sub.External {
 			stream.Path = sub.Path

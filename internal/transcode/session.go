@@ -467,6 +467,15 @@ func (s *Session) subtitleFilter() string {
 	if burn.Index >= 0 {
 		filter += ":si=" + strconv.Itoa(burn.Index)
 	}
+	if burn.Speed > 0 {
+		// The filter picks a line by the frame's time and has no offset of
+		// its own, so the frames are taken to the subtitle's clock for it and
+		// brought back after.
+		delay := strconv.FormatFloat(burn.Delay.Seconds(), 'f', 3, 64)
+		speed := strconv.FormatFloat(burn.Speed, 'f', 8, 64)
+		filter = "setpts=(PTS-(" + delay + ")/TB)*" + speed + "," + filter +
+			",setpts=PTS/" + speed + "+(" + delay + ")/TB"
+	}
 	return filter
 }
 

@@ -1444,7 +1444,7 @@ func splitStreamKey(key string) (int64, subtitles.Format) {
 	if !found {
 		return id, subtitles.Auto
 	}
-	return id, subtitles.FormatOf(ext)
+	return id, subtitles.FormatOf(strings.TrimPrefix(ext, "timed."))
 }
 
 func (s *Server) subtitles() *subtitles.Converter {
@@ -1486,6 +1486,12 @@ func subtitleStreams(subs []domain.Subtitle, partID int64) []stream {
 		if sub.External {
 			entry.Index = 0
 			entry.Key = "/library/streams/" + strconv.FormatInt(sub.ID, 10)
+			if subtitles.Corrected(sub) {
+				// Another address for another text. Bask remembers what it
+				// measured by address, and would otherwise correct the
+				// corrected file a second time.
+				entry.Key += ".timed"
+			}
 		}
 		out = append(out, entry)
 	}

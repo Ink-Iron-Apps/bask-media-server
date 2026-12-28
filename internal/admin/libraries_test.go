@@ -497,7 +497,7 @@ func TestThePassSchedulesAreSavedAndRefused(t *testing.T) {
 	}
 
 	res, body := h.call(http.MethodPatch, "/admin/api/settings",
-		map[string]any{"enrichEvery": 360, "markersEvery": 1440})
+		map[string]any{"enrichEvery": 360, "markersEvery": 1440, "timingEvery": 720})
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("save = %d: %v", res.StatusCode, body)
 	}
@@ -505,7 +505,8 @@ func TestThePassSchedulesAreSavedAndRefused(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("settings = %d", res.StatusCode)
 	}
-	if int(after["enrichEvery"].(float64)) != 360 || int(after["markersEvery"].(float64)) != 1440 {
+	if int(after["enrichEvery"].(float64)) != 360 || int(after["markersEvery"].(float64)) != 1440 ||
+		int(after["timingEvery"].(float64)) != 720 {
 		t.Fatalf("intervals = %v / %v", after["enrichEvery"], after["markersEvery"])
 	}
 

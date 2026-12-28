@@ -63,6 +63,8 @@ const (
 	// for its poster, not about load.
 	KeyEnrichEvery  = "enrich_every"
 	KeyMarkersEvery = "markers_every"
+	// KeyTimingEvery is the same for listening to subtitles.
+	KeyTimingEvery = "subtitle_timing_every"
 )
 
 // SessionTTL is how long a browser stays signed in without asking again.
@@ -433,6 +435,8 @@ type Stats struct {
 	WithoutArt    int `json:"withoutArt"`
 	NeedsMetadata int `json:"needsMetadata"`
 	NeedsMarkers  int `json:"needsMarkers"`
+	// NeedsTiming is how many subtitle files nobody has listened for.
+	NeedsTiming int `json:"needsTiming"`
 }
 
 // Stats collects the counts a status page shows.
@@ -488,6 +492,8 @@ func (d *DB) Stats(ctx context.Context) (Stats, error) {
 		{`SELECT COUNT(*) FROM items WHERE poster_key = '' AND kind IN ('movie', 'show', 'album')`, &s.WithoutArt},
 		{`SELECT COUNT(*) FROM items WHERE metadata_at = 0 AND kind IN ('movie', 'show', 'episode')`, &s.NeedsMetadata},
 		{`SELECT COUNT(*) FROM items WHERE kind = 'season' AND markers_at = 0`, &s.NeedsMarkers},
+		{`SELECT COUNT(*) FROM subtitles JOIN items ON items.id = subtitles.item_id` + timingJoin +
+			` WHERE timing.id IS NULL AND ` + timeable, &s.NeedsTiming},
 	}
 	if err := d.sql.QueryRowContext(ctx, singles[0].query).Scan(&s.Files, &s.Bytes); err != nil {
 		return s, fmt.Errorf("count parts: %w", err)

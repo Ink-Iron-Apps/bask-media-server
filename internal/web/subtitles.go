@@ -44,6 +44,11 @@ func subtitleViews(subs []domain.Subtitle) []subtitleView {
 		}
 		if view.Text {
 			view.URL = "/web/subtitles/" + strconv.FormatInt(sub.ID, 10) + ".vtt"
+			if subtitles.Corrected(sub) {
+				// Another address for another text, so a browser does not
+				// show the one it kept from before.
+				view.URL += "?timed"
+			}
 		}
 		out = append(out, view)
 	}

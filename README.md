@@ -45,6 +45,10 @@ and the Plex vocabulary never reaches storage or scanning.
   scan recognises it by
 - Skip Intro and Skip Credits: markers read from a file's chapters, and
   measured from the audio a season's episodes share where there are none
+- Subtitles in time: the server listens to each video and compares when people
+  speak with when the lines of the subtitle files beside it show. One that is
+  early, late or made for another frame rate is handed to every client
+  corrected, and one that belongs to something else is listed
 - Every Bask device on an account in one list with the version it runs, and one
   request that has them all update themselves
 - Settings shared by every Bask client signed in to an account, so a change
@@ -375,6 +379,27 @@ The sound works the same way: every language and commentary a file holds is
 listed with its codec and channels, the account's preferred language or else
 the file's own default is selected until a person picks another, and that pick is theirs on every device. A library scanned
 before this existed lists its sound after its next scan.
+
+### Subtitles in time
+
+A file beside a video was often made for another release of it, and then its
+lines come early, late, or drift further off as the film goes on. With ffmpeg
+present the server checks for that itself: it listens to three short stretches
+of each video, finds when somebody is speaking, and works out where the lines
+of the file fit best. Start it with "Check subtitles" in the admin interface,
+or have it run on its own under Settings.
+
+- One that is clearly out is handed to every client corrected, and drawn
+  corrected where it is burned into the picture. The file itself is never
+  changed.
+- One that follows the speech nowhere belongs to something else. It is listed
+  under Subtitles with a way to find another, and is not chosen for anybody
+  while there is a better one.
+- Where it is not clear, nothing is done: a wrong correction is worse than none.
+
+The Subtitles page lists every correction, and "This is wrong" puts a file back
+to what it says. Each file is checked once, and again only when it or its video
+changes. Subtitles inside a video were timed with it and are left alone.
 
 ## Music
 

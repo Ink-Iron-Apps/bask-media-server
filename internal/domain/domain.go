@@ -698,6 +698,55 @@ type Subtitle struct {
 	// belongs to the account rather than to the subtitle, so it is only set
 	// where a request is being answered.
 	Selected bool
+
+	// Timing is what listening to the video said about this file, and its
+	// zero value where nobody has listened.
+	Timing Timing
+}
+
+// TimingVerdict is whether a subtitle file is in time with the video.
+type TimingVerdict string
+
+const (
+	// TimingRight means the lines are where the speech is.
+	TimingRight TimingVerdict = "right"
+	// TimingWrong means they belong elsewhere, and it is clear where.
+	TimingWrong TimingVerdict = "wrong"
+	// TimingUnrelated means the lines follow the speech nowhere: most likely
+	// a subtitle for something else.
+	TimingUnrelated TimingVerdict = "unrelated"
+	// TimingUnsure is not clear enough to act on.
+	TimingUnsure TimingVerdict = "unsure"
+)
+
+// Timing is a verdict on one subtitle file, and the correction it calls for.
+// The correction is none unless the verdict is [TimingWrong].
+type Timing struct {
+	Verdict TimingVerdict
+
+	// Speed and Delay place a line written at t at t/Speed + Delay.
+	Speed float64
+	Delay time.Duration
+
+	// Refused is somebody saying the correction is wrong. It is remembered,
+	// so the file is not corrected again.
+	Refused bool
+
+	// Size and ModifiedAt are the subtitle file as it was when measured. A
+	// file that has changed since is not the one this is about.
+	Size       int64
+	ModifiedAt time.Time
+}
+
+// Corrects reports whether the lines are to be moved.
+func (t Timing) Corrects() bool {
+	return t.Verdict == TimingWrong && !t.Refused && t.Speed > 0
+}
+
+// Apply is when a line written at a time is to be shown, never before the
+// start.
+func (t Timing) Apply(at time.Duration) time.Duration {
+	return max(time.Duration(float64(at)/t.Speed)+t.Delay, 0)
 }
 
 // TextSubtitle reports whether a codec is text, and so can be converted and

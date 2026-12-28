@@ -2,8 +2,10 @@ package transcode_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +126,51 @@ func TestASidecarIsRenderedWithoutAnIndex(t *testing.T) {
 	}
 	if strings.Contains(line, "si=") {
 		t.Fatalf("a sidecar was given a stream index: %s", line)
+	}
+}
+
+// A sidecar that is out of time is drawn at the corrected one, and the frames
+// keep their own.
+func TestACorrectedSidecarIsDrawnWhereItBelongs(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg here")
+	}
+	dir := t.TempDir()
+	sidecar := filepath.Join(dir, "film.srt")
+	if err := os.WriteFile(sidecar, []byte("1\n00:00:02,000 --> 00:00:03,000\nHHHHHHHH\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	line := startBurning(t, &playback.BurnIn{Path: sidecar, Index: -1, Speed: 1.25, Delay: 4 * time.Second}, 0)
+	_, filter, found := strings.Cut(line, "-vf ")
+	if !found {
+		t.Fatalf("no filter: %s", line)
+	}
+	filter, _, _ = strings.Cut(filter, " -")
+
+	// Written at 2 to 3 seconds, so shown at 5.6 to 6.4. A black picture is
+	// only bright where the words are.
+	out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:r=10:d=8",
+		"-vf", filter+",signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-", "-f", "null", "-").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var first, last, at float64
+	for line := range strings.Lines(string(out)) {
+		if _, after, ok := strings.Cut(line, "pts_time:"); ok {
+			at, _ = strconv.ParseFloat(strings.TrimSpace(after), 64)
+		}
+		if _, after, ok := strings.Cut(line, "YMAX="); ok {
+			if bright, _ := strconv.ParseFloat(strings.TrimSpace(after), 64); bright > 100 {
+				if first == 0 {
+					first = at
+				}
+				last = at
+			}
+		}
+	}
+	if first < 5.5 || first > 5.75 || last < 6.2 || last > 6.45 {
+		t.Errorf("drawn from %.1f to %.1f seconds, with %s", first, last, filter)
 	}
 }
 

@@ -149,6 +149,9 @@ func (s *Server) Handler() http.Handler {
 	authed("DELETE /admin/api/sections/{id}", s.deleteSection)
 	authed("POST /admin/api/sections/{id}/scan", s.scanSection)
 
+	authed("GET /admin/api/subtitles", s.listTimings)
+	authed("PATCH /admin/api/subtitles/{id}", s.refuseTiming)
+
 	authed("GET /admin/api/jobs", s.listJobs)
 	authed("POST /admin/api/jobs", s.startJob)
 	authed("POST /admin/api/jobs/{id}/cancel", s.cancelJob)

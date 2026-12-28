@@ -243,7 +243,8 @@ function jobLine(job, onCancel) {
     : job.kind === 'enrich' ? 'Fetching metadata'
       : job.kind === 'backup' ? 'Backing up'
         : job.kind === 'import' ? 'Importing from Plex for ' + job.target
-          : 'Detecting markers';
+          : job.kind === 'timing' ? 'Checking subtitle timing'
+            : 'Detecting markers';
   const parts = [
     el('div', { class: 'row' },
       el('strong', { text: title }),
@@ -280,7 +281,8 @@ function passButtons() {
   return el('div', { class: 'row' },
     el('button', { on: { click: () => startJob('scan') }, text: 'Scan libraries', title: 'Walk every library folder and write what is there' }),
     el('button', { on: { click: () => startJob('enrich') }, text: 'Fetch metadata', title: 'Posters, backdrops and summaries, from TMDB' }),
-    el('button', { on: { click: () => startJob('markers') }, text: 'Detect intros', title: "Compare each season's audio to find intros and credits" }));
+    el('button', { on: { click: () => startJob('markers') }, text: 'Detect intros', title: "Compare each season's audio to find intros and credits" }),
+    el('button', { on: { click: () => startJob('timing') }, text: 'Check subtitles', title: 'Listen whether each subtitle file is in time with its video' }));
 }
 
 /* ---------- now playing ---------- */
@@ -389,6 +391,7 @@ views.overview = async function (main) {
     const todo = [];
     if (s.needsMetadata > 0) todo.push(count(s.needsMetadata, 'item') + ' with no metadata yet');
     if (s.needsMarkers > 0) todo.push(count(s.needsMarkers, 'season') + ' not checked for intros yet');
+    if (s.needsTiming > 0) todo.push(count(s.needsTiming, 'subtitle file') + ' not checked for timing yet');
     if (!o.canScan) todo.push('No ffprobe, so durations and chapters are missing');
     if (!o.canEnrich) todo.push('No TMDB key, so posters and summaries cannot be fetched');
     if (!o.canDetect) todo.push('No ffmpeg, so intros cannot be detected from audio');
@@ -2133,6 +2136,73 @@ function forgetCard(draw) {
       })));
 }
 
+/* ---------- subtitles ---------- */
+
+// movedBy says in words what was done to a subtitle. A later delay means the
+// file had its lines too early.
+function movedBy(sub) {
+  const parts = [];
+  if (sub.delayMs) {
+    parts.push((Math.abs(sub.delayMs) / 1000).toFixed(1) + ' s ' + (sub.delayMs > 0 ? 'later' : 'earlier'));
+  }
+  if (Math.abs(sub.speed - 1) > 0.0001) {
+    parts.push('played ' + Math.abs((sub.speed - 1) * 100).toFixed(1) + '% ' + (sub.speed > 1 ? 'faster' : 'slower'));
+  }
+  return parts.join(', ');
+}
+
+views.subtitles = async function (main) {
+  const draw = async () => {
+    const page = await api('GET', '/subtitles');
+    const counts = page.counts || {};
+
+    const refuse = async (sub, refused) => {
+      try {
+        await api('PATCH', '/subtitles/' + sub.id, { refused });
+        toast(refused ? 'Shown as the file has it.' : 'Corrected again.');
+        await draw();
+      } catch (err) { failed(err); }
+    };
+    const row = (sub, state, button) => el('tr', {},
+      el('td', {},
+        el('strong', { text: (sub.within ? sub.within + '  ·  ' : '') + sub.title }),
+        el('div', { class: 'muted mono', text: sub.path })),
+      el('td', { text: state }),
+      el('td', { class: 'right' }, button));
+    const card = (title, about, total, rows) => (rows.length
+      ? el('div', { class: 'card' },
+        el('h2', { text: title }),
+        el('p', { class: 'muted', text: about }),
+        el('table', {}, el('tbody', {}, rows)),
+        total > rows.length
+          ? el('p', { class: 'muted', text: 'The first ' + num(rows.length) + ' of ' + num(total) + '.' })
+          : null)
+      : null);
+
+    fill(main,
+      el('div', { class: 'head' },
+        el('div', {}, el('h1', { text: 'Subtitles' }),
+          el('p', { class: 'muted', text: 'Whether each subtitle file beside a video is in time with what is said in it. Subtitles inside a video were timed with it and are not checked.' })),
+        el('button', { class: 'primary', on: { click: () => startJob('timing') }, text: 'Check subtitles' })),
+      el('div', { class: 'tiles' }, [
+        ['In time', counts.right],
+        ['Corrected', counts.wrong],
+        ['For something else', counts.unrelated],
+        ['Could not tell', counts.unsure],
+        ['Not checked yet', counts.waiting],
+      ].map(([k, v]) => el('div', { class: 'tile' }, el('div', { class: 'n', text: num(v || 0) }), el('div', { class: 'k', text: k })))),
+      card('For something else', 'The lines follow what is said nowhere, so moving them would not help. Another file is needed.',
+        counts.unrelated, page.unrelated.map((sub) => row(sub, sub.language || '',
+          el('button', { text: 'Find another', on: { click: () => editItem(sub.itemId) } })))),
+      card('Corrected', 'Every client is given these in time. The files themselves are not changed.',
+        counts.wrong, page.wrong.map((sub) => row(sub, sub.refused ? 'Shown as the file has it' : movedBy(sub),
+          sub.refused
+            ? el('button', { text: 'Correct it', on: { click: () => refuse(sub, false) } })
+            : el('button', { text: 'This is wrong', title: 'Show the subtitle as the file has it', on: { click: () => refuse(sub, true) } })))));
+  };
+  await draw();
+};
+
 /* ---------- settings ---------- */
 
 views.settings = async function (main) {
@@ -2155,6 +2225,7 @@ views.settings = async function (main) {
     })));
   const enrichEvery = passEvery('enrich-every', settings.enrichEvery);
   const markersEvery = passEvery('markers-every', settings.markersEvery);
+  const timingEvery = passEvery('timing-every', settings.timingEvery);
 
   const tvdbPin = el('input', {
     id: 'tvdb-pin', type: 'password',
@@ -2167,7 +2238,7 @@ views.settings = async function (main) {
 
   const tools = [
     ['ffprobe', settings.ffprobe, 'Durations and chapter markers during a scan'],
-    ['ffmpeg', settings.ffmpeg, 'Reading audio, which is how intros are detected'],
+    ['ffmpeg', settings.ffmpeg, 'Reading audio, which is how intros are detected and subtitles timed'],
   ].map(([tool, present, why]) => el('tr', {},
     el('th', { text: tool }),
     el('td', {}, el('span', { class: 'badge ' + (present ? 'done' : 'failed'), text: present ? 'found' : 'not found' })),
@@ -2238,7 +2309,8 @@ views.settings = async function (main) {
       el('p', { class: 'muted', text: 'A library that scans itself finds a new film and then leaves it with no poster until somebody presses a button. These are the passes that finish the job, and they run only when something is actually waiting \u2014 an empty queue starts nothing.' }),
       el('label', { for: 'enrich-every', text: 'Fetch metadata' }), enrichEvery,
       el('label', { for: 'markers-every', text: 'Find intros and credits' }), markersEvery,
-      el('p', { class: 'muted', text: 'Each library decides whether these touch it at all, in its own settings.' }),
+      el('p', { class: 'muted', text: 'Each library decides whether these two touch it at all, in its own settings.' }),
+      el('label', { for: 'timing-every', text: 'Check subtitle timing' }), timingEvery,
       el('div', { class: 'row' },
         el('button', {
           class: 'primary',
@@ -2249,6 +2321,7 @@ views.settings = async function (main) {
                 await api('PATCH', '/settings', {
                   enrichEvery: Number(enrichEvery.value) || 0,
                   markersEvery: Number(markersEvery.value) || 0,
+                  timingEvery: Number(timingEvery.value) || 0,
                 });
                 toast('Saved.');
                 render();

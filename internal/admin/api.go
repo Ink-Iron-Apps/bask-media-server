@@ -871,6 +871,11 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, "read settings", err)
 		return
 	}
+	timingEvery, err := s.DB.Minutes(r.Context(), store.KeyTimingEvery)
+	if err != nil {
+		s.fail(w, "read settings", err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"name":        s.friendlyName(r),
@@ -899,6 +904,7 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		// its poster.
 		"enrichEvery":  enrichEvery,
 		"markersEvery": markersEvery,
+		"timingEvery":  timingEvery,
 	})
 }
 
@@ -914,6 +920,7 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request) {
 		// never.
 		EnrichEvery  *int `json:"enrichEvery"`
 		MarkersEvery *int `json:"markersEvery"`
+		TimingEvery  *int `json:"timingEvery"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -964,6 +971,7 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request) {
 	}{
 		{store.KeyEnrichEvery, body.EnrichEvery, "a metadata pass"},
 		{store.KeyMarkersEvery, body.MarkersEvery, "a marker pass"},
+		{store.KeyTimingEvery, body.TimingEvery, "a subtitle pass"},
 	} {
 		if interval.value == nil {
 			continue

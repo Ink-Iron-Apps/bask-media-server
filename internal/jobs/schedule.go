@@ -45,6 +45,7 @@ var serverPasses = []struct {
 }{
 	{KindEnrich, store.KeyEnrichEvery},
 	{KindMarkers, store.KeyMarkersEvery},
+	{KindTiming, store.KeyTimingEvery},
 }
 
 // Schedule scans the libraries that asked to be scanned, until the context
@@ -155,6 +156,8 @@ func (r *Runner) waiting(ctx context.Context, kind Kind) (int, error) {
 		return stats.NeedsMetadata, nil
 	case KindMarkers:
 		return stats.NeedsMarkers, nil
+	case KindTiming:
+		return stats.NeedsTiming, nil
 	}
 	return 0, nil
 }

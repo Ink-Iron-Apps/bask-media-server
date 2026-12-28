@@ -39,6 +39,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/plexapi"
 	"github.com/inknironapps/bask-media-server/internal/scan"
 	"github.com/inknironapps/bask-media-server/internal/store"
+	"github.com/inknironapps/bask-media-server/internal/subsync"
 	"github.com/inknironapps/bask-media-server/internal/subtitles"
 	"github.com/inknironapps/bask-media-server/internal/transcode"
 	"github.com/inknironapps/bask-media-server/internal/web"
@@ -341,6 +342,9 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 		Workers:     cfg.detectJobs,
 		BackupDir:   cfg.backupDir,
 		KeepBackups: cfg.keepBackups,
+	}
+	if path := ffmpegPath(cfg.ffmpegPath); path != "" {
+		runner.Ear = &subsync.Listener{Path: path}
 	}
 	// What a finished pass and a new item become. The mapping lives here
 	// rather than in either package, because the passes read the database the

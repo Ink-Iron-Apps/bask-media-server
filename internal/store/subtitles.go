@@ -82,10 +82,17 @@ func (d *DB) AddSubtitle(ctx context.Context, itemID, partID int64, sub domain.S
 
 const subtitleColumns = `id, item_id, part_id, external, stream_index, path, codec, language, title, forced, is_default, hearing`
 
-func scanSubtitle(row interface{ Scan(...any) error }) (domain.Subtitle, error) {
-	var sub domain.Subtitle
-	err := row.Scan(&sub.ID, &sub.ItemID, &sub.PartID, &sub.External, &sub.StreamIndex,
-		&sub.Path, &sub.Codec, &sub.Language, &sub.Title, &sub.Forced, &sub.Default, &sub.Hearing)
+// scanSubtitle reads subtitleColumns, then timingColumns, then whatever else
+// the query asked for.
+func scanSubtitle(row interface{ Scan(...any) error }, more ...any) (domain.Subtitle, error) {
+	var (
+		sub             domain.Subtitle
+		delay, modified int64
+	)
+	err := row.Scan(append([]any{&sub.ID, &sub.ItemID, &sub.PartID, &sub.External, &sub.StreamIndex,
+		&sub.Path, &sub.Codec, &sub.Language, &sub.Title, &sub.Forced, &sub.Default, &sub.Hearing,
+		&sub.Timing.Verdict, &sub.Timing.Speed, &delay, &sub.Timing.Refused, &sub.Timing.Size, &modified}, more...)...)
+	sub.Timing.Delay, sub.Timing.ModifiedAt = millisDuration(delay), fromMillis(modified)
 	return sub, err
 }
 
@@ -101,8 +108,8 @@ func (d *DB) Subtitles(ctx context.Context, itemIDs []int64) (map[int64][]domain
 	clause, args := inClause(itemIDs)
 	only, scope := d.only("items.section_id")
 	rows, err := d.sql.QueryContext(ctx,
-		`SELECT `+prefixed("subtitles", subtitleColumns)+`
-		   FROM subtitles JOIN items ON items.id = subtitles.item_id
+		`SELECT `+prefixed("subtitles", subtitleColumns)+`, `+timingColumns+`
+		   FROM subtitles JOIN items ON items.id = subtitles.item_id`+timingJoin+`
 		  WHERE subtitles.item_id IN (`+clause+`)`+only+`
 		  ORDER BY subtitles.item_id, subtitles.is_default DESC, subtitles.forced DESC,
 		           subtitles.external, subtitles.id`, append(args, scope...)...)
@@ -126,8 +133,8 @@ func (d *DB) Subtitles(ctx context.Context, itemIDs []int64) (map[int64][]domain
 func (d *DB) Subtitle(ctx context.Context, id int64) (*domain.Subtitle, error) {
 	only, scope := d.only("items.section_id")
 	sub, err := scanSubtitle(d.sql.QueryRowContext(ctx,
-		`SELECT `+prefixed("subtitles", subtitleColumns)+`
-		   FROM subtitles JOIN items ON items.id = subtitles.item_id
+		`SELECT `+prefixed("subtitles", subtitleColumns)+`, `+timingColumns+`
+		   FROM subtitles JOIN items ON items.id = subtitles.item_id`+timingJoin+`
 		  WHERE subtitles.id = ?`+only, append([]any{id}, scope...)...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -235,7 +242,8 @@ func (d *DB) SelectSubtitles(ctx context.Context, userID int64, found map[int64]
 // Everything said comes before only what is foreign. One inside the file comes
 // before one beside it, because it was timed against this very film and a file
 // that was fetched may not have been. One that says no language is better than
-// nothing.
+// nothing, and so is one that was found not to follow this film at all, but
+// only where there is no other.
 func subtitleRank(sub domain.Subtitle, language string) int {
 	if language == "" || strings.Contains(strings.ToLower(sub.Title), "commentary") {
 		return 0
@@ -247,6 +255,9 @@ func subtitleRank(sub domain.Subtitle, language string) int {
 	case "", "und":
 	default:
 		return 0
+	}
+	if sub.Timing.Verdict == domain.TimingUnrelated {
+		return 1
 	}
 	if !sub.Forced {
 		rank += 16
