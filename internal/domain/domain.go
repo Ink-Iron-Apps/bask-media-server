@@ -891,6 +891,7 @@ const (
 	SmartByYear     SmartSort = "year"
 	SmartByAdded    SmartSort = "added"
 	SmartByDuration SmartSort = "duration"
+	SmartByReleased SmartSort = "released"
 )
 
 // SmartRule is one condition: a field of an item, a comparison, and what to
@@ -925,6 +926,7 @@ const (
 	SmartCertificate SmartField = "certificate"
 	SmartAge         SmartField = "age"
 	SmartAdded       SmartField = "added"
+	SmartReleased    SmartField = "released"
 	SmartDuration    SmartField = "duration"
 	SmartResolution  SmartField = "resolution"
 	SmartContainer   SmartField = "container"

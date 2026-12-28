@@ -257,6 +257,22 @@ var smartFields = map[domain.SmartField]smartSpec{
 			return `i.added_at >= ?`, []any{cutoff}
 		},
 	},
+	domain.SmartReleased: {
+		label: "Released",
+		value: smartValueDays,
+		ops:   []domain.SmartOp{domain.SmartWithin, domain.SmartBefore},
+		compile: func(op domain.SmartOp, value string, _ int64) (string, []any) {
+			// Zero is a date nobody knows, which is neither recent nor long
+			// ago. Nothing upcoming is recent either.
+			days, _ := strconv.Atoi(value)
+			now := time.Now().UTC()
+			cutoff := millis(now.AddDate(0, 0, -days))
+			if op == domain.SmartBefore {
+				return `i.aired <> 0 AND i.aired < ?`, []any{cutoff}
+			}
+			return `i.aired <> 0 AND i.aired BETWEEN ? AND ?`, []any{cutoff, millis(now)}
+		},
+	},
 	domain.SmartDuration: {
 		label: "Length",
 		value: smartValueMinutes,
@@ -382,7 +398,8 @@ func ValidateSmart(s domain.Smart) error {
 		return fmt.Errorf("a rule set matches %q or %q, not %q", domain.SmartAll, domain.SmartAny, s.Match)
 	}
 	switch s.Sort {
-	case "", domain.SmartByTitle, domain.SmartByYear, domain.SmartByAdded, domain.SmartByDuration:
+	case "", domain.SmartByTitle, domain.SmartByYear, domain.SmartByAdded, domain.SmartByDuration,
+		domain.SmartByReleased:
 	default:
 		return fmt.Errorf("%q is not an order this server can sort by", s.Sort)
 	}
@@ -530,6 +547,8 @@ func smartOrder(s domain.Smart) string {
 		columns = []string{"i.year", "i.sort_title", "i.id"}
 	case domain.SmartByAdded:
 		columns = []string{"i.added_at", "i.id"}
+	case domain.SmartByReleased:
+		columns = []string{"i.aired", "i.sort_title", "i.id"}
 	case domain.SmartByDuration:
 		columns = []string{"i.duration_ms", "i.sort_title", "i.id"}
 	default:
@@ -626,6 +645,7 @@ func parseSmart(stored string) (*domain.Smart, bool) {
 func SmartSorts() []domain.SmartSort {
 	return []domain.SmartSort{
 		domain.SmartByTitle, domain.SmartByYear, domain.SmartByAdded, domain.SmartByDuration,
+		domain.SmartByReleased,
 	}
 }
 

@@ -105,6 +105,16 @@ func (s *Server) readCollection(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
+// suggestedCollections lists the ones that would fill themselves today.
+func (s *Server) suggestedCollections(w http.ResponseWriter, r *http.Request) {
+	found, err := s.DB.SuggestedCollections(r.Context())
+	if err != nil {
+		s.fail(w, "suggest collections", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, found)
+}
+
 func (s *Server) createCollection(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Title   string `json:"title"`

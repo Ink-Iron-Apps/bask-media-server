@@ -1330,8 +1330,49 @@ views.collections = async function (main) {
             } catch (err) { failed(err); }
           },
         },
-      }))));
+      }))),
+    suggestionsCard());
 };
+
+// suggestionsCard offers shelves that fill themselves. Asked for on a press
+// because it reads every cast in the library.
+function suggestionsCard() {
+  const body = el('div', {});
+  const look = async () => {
+    try {
+      const found = (await api('GET', '/collections/suggested')) || [];
+      if (!found.length) {
+        fill(body, el('p', { class: 'muted', text: 'Nothing to suggest. This needs casts, studios and release dates, which a metadata pass or an import brings.' }));
+        return;
+      }
+      const picks = found.map((one) => ({ one, box: el('input', { type: 'checkbox' }) }));
+      const add = async () => {
+        const chosen = picks.filter((p) => p.box.checked);
+        if (!chosen.length) { toast('Tick the ones to add first.'); return; }
+        try {
+          for (const { one } of chosen) {
+            const made = await api('POST', '/collections', { title: one.title });
+            await api('PATCH', '/collections/' + made.id, { rules: one.rules });
+          }
+          toast('Added ' + count(chosen.length, 'collection') + '.');
+        } catch (err) { failed(err); }
+        render();
+      };
+      fill(body,
+        el('table', {}, el('tbody', {}, picks.map(({ one, box }) => el('tr', {},
+          el('td', {}, el('label', { class: 'row' }, box, el('span', { text: one.title }))),
+          el('td', { class: 'muted', text: one.about }),
+          el('td', { class: 'muted', text: count(one.held, 'item') }))))),
+        el('div', { class: 'row' }, el('button', { class: 'primary', text: 'Add the ticked ones', on: { click: add } })));
+    } catch (err) { failed(err); }
+  };
+  return el('div', { class: 'card' },
+    el('h2', { text: 'Collections that fill themselves' }),
+    el('p', { class: 'muted', text: 'New releases, and the actors, directors and studios this library has most of. '
+      + 'Each one keeps up as things arrive, and can be edited or deleted like any other.' }),
+    el('div', { class: 'row' }, el('button', { text: 'Show suggestions', on: { click: look } })),
+    body);
+}
 
 // editCollection edits one collection, which is two editors sharing a name
 // and a Save button.
@@ -1485,6 +1526,7 @@ const KIND_WORDS = {
 };
 const SORT_WORDS = {
   title: 'Title', year: 'Year', added: 'When it was added', duration: 'Length',
+  released: 'When it came out',
 };
 const UNITS = { days: 'days', minutes: 'minutes' };
 

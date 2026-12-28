@@ -29,6 +29,8 @@ and the Plex vocabulary never reaches storage or scanning.
 - A watchlist, which is a playlist with a reserved name, so it is on the
   television and in Plex without either of them learning anything new
 - Favourites, playlists and collections, on both APIs and in the browser
+- Collections that fill themselves from rules, with new releases and the
+  actors, directors and studios a library has most of offered ready made
 - Film series and shared universes as collections, made from Wikidata with no
   key: the Thor films as Thor, and everything Marvel as its universe with the
   series set in it. Off until it is asked for, never touches a collection made
