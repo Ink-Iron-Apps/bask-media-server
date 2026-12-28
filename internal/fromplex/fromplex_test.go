@@ -3,6 +3,7 @@ package fromplex_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -38,7 +39,7 @@ var described = map[string]string{
 		"Director":[{"tag":"Denis Villeneuve"}],
 		"Role":[{"tag":"Amy Adams","role":"Louise Banks","thumb":"https://metadata.example/amy.jpg"},{"tag":"Jeremy Renner","role":"Ian"}]}`,
 	"2":  `{"ratingKey":"2","type":"movie","summary":"Potatoes.","contentRating":"tmdb"}`,
-	"10": `{"ratingKey":"10","type":"show","summary":"Dinosaurs.","contentRating":"TV-PG","thumb":"/library/metadata/10/thumb/5"}`,
+	"10": `{"ratingKey":"10","type":"show","summary":"Dinosaurs.","contentRating":"TV-PG","Label":[{"tag":"Overlay"}],"thumb":"/library/metadata/10/thumb/5"}`,
 	"11": `{"ratingKey":"11","type":"season"}`,
 	"12": `{"ratingKey":"12","type":"episode","summary":"They crash.","thumb":"/library/metadata/12/thumb/5","art":"/library/metadata/10/art/5"}`,
 }
@@ -135,6 +136,13 @@ func newHouse(t *testing.T) *house {
 				return
 			}
 			_, _ = w.Write([]byte("\xff\xd8\xff" + r.URL.Query().Get("url")))
+			return
+		}
+		if r.URL.Path == "/library/metadata/10/posters" {
+			_, _ = w.Write([]byte(`{"MediaContainer":{"Metadata":[
+				{"ratingKey":"upload://posters/1","key":"/library/metadata/10/file?url=badged","selected":true},
+				{"ratingKey":"https://images.example/clean.jpg","key":"https://images.example/clean.jpg"},
+				{"ratingKey":"https://images.example/other.jpg","key":"https://images.example/other.jpg"}]}}`))
 			return
 		}
 		if keys, found := strings.CutPrefix(r.URL.Path, "/library/metadata/"); found {
@@ -325,6 +333,15 @@ func TestPostersAndDetailsComeOverOnTheirOwn(t *testing.T) {
 	}
 	if season, show := h.item(t, *episode.ParentID), h.item(t, h.show); show.PosterKey == "" || season.PosterKey != show.PosterKey {
 		t.Errorf("the season did not take its series' poster")
+	}
+
+	poster, err := h.opts.Artwork.Open(ctx, h.item(t, h.show).PosterKey, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer poster.Close()
+	if picture, _ := io.ReadAll(poster); !strings.Contains(string(picture), "clean.jpg") {
+		t.Errorf("a poster with badges on it became %q", picture)
 	}
 
 	if again := h.run(t); again.Described != 0 || again.Pictures != 0 {

@@ -141,6 +141,9 @@ func (in *importer) wantsPeople(ctx context.Context) (map[int64]bool, error) {
 // describe fills in one batch.
 func (in *importer) describe(ctx context.Context, rows []row, items map[string]domain.Item,
 	people map[int64]bool, faces map[string]string) error {
+	if err := in.unbadge(ctx, rows, items); err != nil {
+		return err
+	}
 	posters, backdrops := make([]string, len(rows)), make([]string, len(rows))
 	for i, r := range rows {
 		item := items[r.RatingKey]
@@ -175,6 +178,65 @@ func (in *importer) describe(ctx context.Context, rows []row, items map[string]d
 		}
 	}
 	return nil
+}
+
+// badgeLabel is what Kometa puts on a thing whose poster it has drawn on.
+const badgeLabel = "Overlay"
+
+// unbadge finds the poster underneath the one Kometa drew resolutions and
+// scores onto. Those describe the file as it was that day, and would be part
+// of the picture here for good.
+//
+// Kometa's own is always an upload, so the first that is not one is Plex's
+// first choice of the real ones. Where there is none, the badged one stays: it
+// is still a poster.
+func (in *importer) unbadge(ctx context.Context, rows []row, items map[string]domain.Item) error {
+	if in.Artwork == nil {
+		return nil
+	}
+	var badged []*row
+	for i := range rows {
+		if items[rows[i].RatingKey].PosterKey == "" &&
+			slices.ContainsFunc(rows[i].Label, func(t tag) bool { return strings.EqualFold(t.Tag, badgeLabel) }) {
+			badged = append(badged, &rows[i])
+		}
+	}
+	return each(ctx, badged, func(r *row) {
+		offered, err := in.plex.get(ctx, "/library/metadata/"+url.PathEscape(r.RatingKey)+"/posters", nil)
+		if err != nil {
+			return
+		}
+		for _, poster := range offered.Metadata {
+			if poster.Key != "" && !strings.HasPrefix(poster.RatingKey, "upload:") {
+				r.Thumb = poster.Key
+				return
+			}
+		}
+	})
+}
+
+// each does something to every one of a list, a few at a time.
+func each[T any](ctx context.Context, list []T, do func(T)) error {
+	var (
+		group sync.WaitGroup
+		queue = make(chan T)
+	)
+	for range pictureWorkers {
+		group.Go(func() {
+			for one := range queue {
+				do(one)
+			}
+		})
+	}
+	for _, one := range list {
+		if ctx.Err() != nil {
+			break
+		}
+		queue <- one
+	}
+	close(queue)
+	group.Wait()
+	return ctx.Err()
 }
 
 func (in *importer) fill(ctx context.Context, item domain.Item, r row, poster, backdrop string) error {
@@ -298,36 +360,25 @@ func (in *importer) pictures(ctx context.Context, wanted []string) (map[string]s
 	if in.Artwork == nil {
 		return kept, nil
 	}
-	var (
-		mu    sync.Mutex
-		group sync.WaitGroup
-		queue = make(chan string)
-	)
-	for range pictureWorkers {
-		group.Go(func() {
-			for from := range queue {
-				key, err := in.picture(ctx, from)
-				mu.Lock()
-				if err != nil {
-					in.result.Lost++
-				} else {
-					kept[from] = key
-					in.result.Pictures++
-				}
-				mu.Unlock()
-			}
-		})
-	}
 	seen := map[string]bool{"": true}
-	for _, from := range wanted {
-		if !seen[from] && ctx.Err() == nil {
-			seen[from] = true
-			queue <- from
+	wanted = slices.DeleteFunc(slices.Clone(wanted), func(from string) bool {
+		again := seen[from]
+		seen[from] = true
+		return again
+	})
+	var mu sync.Mutex
+	err := each(ctx, wanted, func(from string) {
+		key, err := in.picture(ctx, from)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			in.result.Lost++
+			return
 		}
-	}
-	close(queue)
-	group.Wait()
-	return kept, ctx.Err()
+		kept[from] = key
+		in.result.Pictures++
+	})
+	return kept, err
 }
 
 func (in *importer) picture(ctx context.Context, from string) (string, error) {

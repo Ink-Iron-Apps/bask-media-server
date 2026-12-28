@@ -56,9 +56,13 @@ type row struct {
 	Writer        []tag  `json:"Writer"`
 	Producer      []tag  `json:"Producer"`
 	Role          []tag  `json:"Role"`
+	Label         []tag  `json:"Label"`
 	Guid          []struct {
 		ID string `json:"id"`
 	} `json:"Guid"`
+
+	// Key is the address of a picture, in a list of the ones on offer.
+	Key string `json:"key"`
 
 	// Smart is a boolean on a playlist and the string "1" on a collection.
 	Smart any `json:"smart"`

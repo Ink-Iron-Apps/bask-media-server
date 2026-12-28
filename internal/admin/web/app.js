@@ -2686,7 +2686,7 @@ function plexImportCard(users) {
       + 'the Plex server is changed, and running this again adds only what is new.' }),
     el('label', { for: 'plex-details' }, details, ' Posters and details'),
     el('p', { class: 'muted', text: 'Posters, summaries, genres, ratings and casts, so no key for a metadata service is '
-      + 'needed. Only gaps are filled. The pictures can take a few hours in a large library.' }),
+      + 'needed. Only gaps are filled. Badges drawn on by Kometa are left behind. The pictures can take a few hours in a large library.' }),
     el('label', { for: 'plex-household' }, household, ' Watch history and lists'),
     el('p', { class: 'muted', text: 'What the owner of the Plex server has watched and when, how far into things they '
       + 'are, their favourites, and the playlists and collections made by hand.' }),
