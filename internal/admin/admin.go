@@ -32,6 +32,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/cloud"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 	"github.com/inknironapps/bask-media-server/internal/httpsession"
+	"github.com/inknironapps/bask-media-server/internal/importing"
 	"github.com/inknironapps/bask-media-server/internal/jobs"
 	"github.com/inknironapps/bask-media-server/internal/nowplaying"
 	"github.com/inknironapps/bask-media-server/internal/store"
@@ -164,7 +165,8 @@ func (s *Server) Handler() http.Handler {
 	authed("POST /admin/api/cloud/invitations", s.inviteToCloud)
 	authed("DELETE /admin/api/cloud/invitations/{email}", s.withdrawInvitation)
 
-	authed("POST /admin/api/import/plex", s.importPlex)
+	authed("POST /admin/api/import/plex", s.startImport(importing.FromPlex))
+	authed("POST /admin/api/import/jellyfin", s.startImport(importing.FromJellyfin))
 
 	authed("GET /admin/api/users", s.listUsers)
 	authed("POST /admin/api/users", s.createUser)

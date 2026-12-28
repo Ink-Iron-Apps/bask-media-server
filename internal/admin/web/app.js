@@ -2748,10 +2748,17 @@ function webhookCard(data) {
     })));
 }
 
-// plexImportCard brings over what a Plex server knows and a scan cannot find:
+// plexImportCard brings over what another server knows and a scan cannot find:
 // what was watched, how far into things somebody is, and the lists they made.
 function plexImportCard(users) {
-  const address = el('input', { id: 'plex-address', placeholder: 'http://127.0.0.1:32400', spellcheck: 'false' });
+  const from = el('select', { id: 'import-from' },
+    el('option', { value: 'plex', text: 'Plex' }),
+    el('option', { value: 'jellyfin', text: 'Jellyfin or Emby' }));
+  const theirs = el('input', { id: 'import-theirs', spellcheck: 'false', autocomplete: 'off', placeholder: 'the first administrator' });
+  const theirsRow = el('div', {}, el('label', { for: 'import-theirs', text: 'Account on that server whose watching to copy' }), theirs);
+  const keyLabel = el('label', { for: 'plex-token' });
+  const about = el('p', { class: 'muted' });
+  const address = el('input', { id: 'plex-address', spellcheck: 'false' });
   const token = el('input', { id: 'plex-token', type: 'password', spellcheck: 'false', autocomplete: 'off' });
   const user = el('select', { id: 'plex-user' }, (users || []).map((account) =>
     el('option', { value: String(account.id), text: account.username })));
@@ -2761,27 +2768,42 @@ function plexImportCard(users) {
   const household = el('input', { type: 'checkbox', id: 'plex-household' });
   details.checked = household.checked = true;
 
+  const choose = () => {
+    const plex = from.value === 'plex';
+    theirsRow.hidden = plex;
+    address.placeholder = plex ? 'http://127.0.0.1:32400' : 'http://127.0.0.1:8096';
+    keyLabel.textContent = plex ? 'Plex token' : 'API key, made in that server\'s dashboard';
+    about.textContent = (plex
+      ? 'What the owner of the Plex server has watched and when, how far into things they '
+      : 'What that account has watched and when it last did, how far into things they ')
+      + 'are, their favourites, and the playlists and collections made by hand.';
+  };
+  from.addEventListener('change', choose);
+  choose();
+
   return el('div', { class: 'card' },
-    el('h2', { text: 'Bring over from Plex' }),
+    el('h2', { text: 'Bring over from another server' }),
+    el('label', { for: 'import-from', text: 'Kind of server' }), from,
     el('p', { class: 'muted', text: 'Files are matched by their path, so scan the same folders here first. Nothing on '
-      + 'the Plex server is changed, and running this again adds only what is new.' }),
+      + 'the other server is changed, and running this again adds only what is new.' }),
     el('label', { for: 'plex-details' }, details, ' Posters and details'),
     el('p', { class: 'muted', text: 'Posters, summaries, genres, ratings and casts, so no key for a metadata service is '
       + 'needed. Only gaps are filled. Badges drawn on by Kometa are left behind. The pictures can take a few hours in a large library.' }),
     el('label', { for: 'plex-household' }, household, ' Watch history and lists'),
-    el('p', { class: 'muted', text: 'What the owner of the Plex server has watched and when, how far into things they '
-      + 'are, their favourites, and the playlists and collections made by hand.' }),
-    el('label', { for: 'plex-address', text: 'Address of the Plex server' }), address,
-    el('label', { for: 'plex-token', text: 'Plex token' }), token,
+    about,
+    el('label', { for: 'plex-address', text: 'Address of that server' }), address,
+    keyLabel, token,
+    theirsRow,
     el('label', { for: 'plex-user', text: 'Account here that the history and lists belong to' }), user,
-    el('p', { class: 'muted', text: 'The token is used for this once and not kept.' }),
+    el('p', { class: 'muted', text: 'It is used for this once and not kept.' }),
     el('div', { class: 'row' }, el('button', {
       class: 'primary',
       text: 'Bring it over',
       on: {
         click: async () => {
           try {
-            await api('POST', '/import/plex', {
+            await api('POST', '/import/' + from.value, {
+              theirs: theirs.value.trim(),
               address: address.value.trim(), token: token.value.trim(), userId: Number(user.value),
               details: details.checked, household: household.checked,
             });

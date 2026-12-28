@@ -1,4 +1,4 @@
-package fromplex
+package importing
 
 import (
 	"context"
@@ -8,9 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // pageSize is how many rows are asked for at once. A Plex server answers a
@@ -65,11 +65,15 @@ type row struct {
 	// Smart is a boolean on a playlist and the string "1" on a collection.
 	Smart any `json:"smart"`
 
-	Media []struct {
-		Part []struct {
-			File string `json:"file"`
-		} `json:"Part"`
-	} `json:"Media"`
+	Media []media `json:"Media"`
+}
+
+type media struct {
+	Part []part `json:"Part"`
+}
+
+type part struct {
+	File string `json:"file"`
 }
 
 // tag is a word or a person. Role is the part an actor played.
@@ -122,22 +126,77 @@ type client struct {
 	http  *http.Client
 }
 
-func newClient(address, token string) (*client, error) {
-	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(address), "/"))
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return nil, errors.New("that is not a server address: it should look like http://192.168.1.10:32400")
+func newPlex(address, token string) (*client, error) {
+	base, err := serverAddress(address, "http://192.168.1.10:32400")
+	if err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(token) == "" {
 		return nil, errors.New("a Plex token is needed")
 	}
-	return &client{
-		base: parsed.String(), token: strings.TrimSpace(token),
-		http: &http.Client{
-			Timeout: 2 * time.Minute,
-			// A redirect would carry the token to wherever it points.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-	}, nil
+	return &client{base: base, token: strings.TrimSpace(token), http: newHTTP()}, nil
+}
+
+func (c *client) name() string { return "Plex" }
+
+func (c *client) sections(ctx context.Context) ([]directory, error) {
+	got, err := c.get(ctx, "/library/sections", nil)
+	if err != nil {
+		return nil, err
+	}
+	return got.Directory, nil
+}
+
+func (c *client) leaves(ctx context.Context, section directory, page pageFunc) error {
+	return c.each(ctx, "/library/sections/"+url.PathEscape(section.Key)+"/all",
+		url.Values{"type": {leafType(section.Type)}, "excludeFields": {"summary"}}, page)
+}
+
+func (c *client) history(ctx context.Context, page pageFunc) error {
+	return c.each(ctx, "/status/sessions/history/all", url.Values{"sort": {"viewedAt:asc"}}, page)
+}
+
+func (c *client) playlists(ctx context.Context) ([]row, error) { return c.all(ctx, "/playlists") }
+
+func (c *client) playlistItems(ctx context.Context, key string) ([]row, error) {
+	return c.all(ctx, "/playlists/"+url.PathEscape(key)+"/items")
+}
+
+func (c *client) collections(ctx context.Context, section directory) ([]row, error) {
+	return c.all(ctx, "/library/sections/"+url.PathEscape(section.Key)+"/collections")
+}
+
+func (c *client) collectionItems(ctx context.Context, key string) ([]row, error) {
+	return c.all(ctx, "/library/collections/"+url.PathEscape(key)+"/children")
+}
+
+func (c *client) details(ctx context.Context, keys []string) ([]row, error) {
+	got, err := c.get(ctx, "/library/metadata/"+strings.Join(keys, ","), nil)
+	if err != nil {
+		return nil, err
+	}
+	return got.Metadata, nil
+}
+
+// badgeLabel is what Kometa puts on a thing whose poster it has drawn on.
+const badgeLabel = "Overlay"
+
+// cleanPoster is the one Kometa drew onto. Kometa's own is always an upload,
+// so the first that is not one is Plex's first choice of the real ones.
+func (c *client) cleanPoster(ctx context.Context, r row) string {
+	if !slices.ContainsFunc(r.Label, func(t tag) bool { return strings.EqualFold(t.Tag, badgeLabel) }) {
+		return ""
+	}
+	offered, err := c.get(ctx, "/library/metadata/"+url.PathEscape(r.RatingKey)+"/posters", nil)
+	if err != nil {
+		return ""
+	}
+	for _, poster := range offered.Metadata {
+		if poster.Key != "" && !strings.HasPrefix(poster.RatingKey, "upload:") {
+			return poster.Key
+		}
+	}
+	return ""
 }
 
 func (c *client) get(ctx context.Context, path string, query url.Values) (*answer, error) {
@@ -195,7 +254,7 @@ func (c *client) picture(from string, width, height int) string {
 }
 
 // each walks a list a page at a time.
-func (c *client) each(ctx context.Context, path string, query url.Values, page func(rows []row, done, total int) error) error {
+func (c *client) each(ctx context.Context, path string, query url.Values, page pageFunc) error {
 	paged := url.Values{}
 	for key, values := range query {
 		paged[key] = values

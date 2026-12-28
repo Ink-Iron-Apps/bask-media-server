@@ -1,4 +1,4 @@
-package fromplex
+package importing
 
 import (
 	"context"
@@ -19,15 +19,15 @@ const (
 	// detailBatch is how many things are asked about in one request.
 	detailBatch = 50
 
-	// pictureWorkers is how many pictures are asked for at once. Plex converts
-	// each one, on a machine that may be playing something.
+	// pictureWorkers is how many pictures are asked for at once. The server
+	// converts each one, on a machine that may be playing something.
 	pictureWorkers = 4
 
 	// maxCast matches what is kept from any other provider.
 	maxCast = 20
 )
 
-var errNoPicture = errors.New("Plex has no such picture")
+var errNoPicture = errors.New("the server has no such picture")
 
 // details brings over posters, summaries, ratings, genres and credits.
 //
@@ -47,11 +47,11 @@ func (in *importer) details(ctx context.Context, _ []directory) error {
 	for start := 0; start < len(keys); start += detailBatch {
 		in.report("copying posters and details", start, len(keys))
 		batch := keys[start:min(start+detailBatch, len(keys))]
-		got, err := in.plex.get(ctx, "/library/metadata/"+strings.Join(batch, ","), nil)
+		got, err := in.source.details(ctx, batch)
 		if err != nil {
 			return err
 		}
-		rows := slices.DeleteFunc(got.Metadata, func(r row) bool { return items[r.RatingKey].ID == 0 })
+		rows := slices.DeleteFunc(got, func(r row) bool { return items[r.RatingKey].ID == 0 })
 		if err := in.describe(ctx, rows, items, people, faces); err != nil {
 			return err
 		}
@@ -65,7 +65,7 @@ func (in *importer) details(ctx context.Context, _ []directory) error {
 	return in.faces(ctx, faces)
 }
 
-// toDescribe is what to ask about, in Plex's keys, and the item each one is.
+// toDescribe is what to ask about, in the other server's keys, and the item each one is.
 //
 // Films and series are always asked about, because a cast may still be missing
 // its photographs. The rest are many, so only the ones with a gap.
@@ -155,11 +155,11 @@ func (in *importer) describe(ctx context.Context, rows []row, items map[string]d
 			case domain.KindArtist, domain.KindAlbum:
 				width, height = 1000, 1000
 			}
-			posters[i] = in.plex.picture(r.Thumb, width, height)
+			posters[i] = in.source.picture(r.Thumb, width, height)
 		}
 		// A season and an episode answer with the backdrop of their series.
 		if item.ArtKey == "" && r.Art != "" && rank(item.Kind) == 0 {
-			backdrops[i] = in.plex.picture(r.Art, 1920, 1080)
+			backdrops[i] = in.source.picture(r.Art, 1920, 1080)
 		}
 	}
 	kept, err := in.pictures(ctx, append(slices.Clone(posters), backdrops...))
@@ -180,37 +180,23 @@ func (in *importer) describe(ctx context.Context, rows []row, items map[string]d
 	return nil
 }
 
-// badgeLabel is what Kometa puts on a thing whose poster it has drawn on.
-const badgeLabel = "Overlay"
-
-// unbadge finds the poster underneath the one Kometa drew resolutions and
-// scores onto. Those describe the file as it was that day, and would be part
-// of the picture here for good.
-//
-// Kometa's own is always an upload, so the first that is not one is Plex's
-// first choice of the real ones. Where there is none, the badged one stays: it
-// is still a poster.
+// unbadge swaps a poster with resolutions and scores drawn onto it for the
+// one underneath. Those describe the file as it was that day, and would be
+// part of the picture here for good. Where there is no other, the badged one
+// stays: it is still a poster.
 func (in *importer) unbadge(ctx context.Context, rows []row, items map[string]domain.Item) error {
 	if in.Artwork == nil {
 		return nil
 	}
-	var badged []*row
+	var wanting []*row
 	for i := range rows {
-		if items[rows[i].RatingKey].PosterKey == "" &&
-			slices.ContainsFunc(rows[i].Label, func(t tag) bool { return strings.EqualFold(t.Tag, badgeLabel) }) {
-			badged = append(badged, &rows[i])
+		if items[rows[i].RatingKey].PosterKey == "" {
+			wanting = append(wanting, &rows[i])
 		}
 	}
-	return each(ctx, badged, func(r *row) {
-		offered, err := in.plex.get(ctx, "/library/metadata/"+url.PathEscape(r.RatingKey)+"/posters", nil)
-		if err != nil {
-			return
-		}
-		for _, poster := range offered.Metadata {
-			if poster.Key != "" && !strings.HasPrefix(poster.RatingKey, "upload:") {
-				r.Thumb = poster.Key
-				return
-			}
+	return each(ctx, wanting, func(r *row) {
+		if clean := in.source.cleanPoster(ctx, *r); clean != "" {
+			r.Thumb = clean
 		}
 	})
 }
@@ -248,7 +234,7 @@ func (in *importer) fill(ctx context.Context, item domain.Item, r row, poster, b
 		provider = r.tmdb()
 	}
 	if summary != "" || poster != "" || backdrop != "" {
-		// Only with something to say. An item Plex never matched stays one
+		// Only with something to say. An item never matched over there stays one
 		// that a metadata provider has not been asked about.
 		if err := in.DB.SaveMetadata(ctx, item.ID, provider, summary, poster, backdrop); err != nil {
 			return err
@@ -335,7 +321,7 @@ func (in *importer) faces(ctx context.Context, faces map[string]string) error {
 		batch := who[start:min(start+detailBatch, len(who))]
 		wanted := make([]string, len(batch))
 		for i, name := range batch {
-			wanted[i] = in.plex.picture(faces[name], 300, 450)
+			wanted[i] = in.source.picture(faces[name], 300, 450)
 		}
 		kept, err := in.pictures(ctx, wanted)
 		if err != nil {
@@ -388,7 +374,7 @@ func (in *importer) picture(ctx context.Context, from string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	res, err := in.plex.do(ctx, from, "image/jpeg")
+	res, err := in.source.do(ctx, from, "image/jpeg")
 	if err != nil {
 		return "", err
 	}

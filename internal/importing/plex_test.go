@@ -1,4 +1,4 @@
-package fromplex_test
+package importing_test
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 
 	"github.com/inknironapps/bask-media-server/internal/artwork"
 	"github.com/inknironapps/bask-media-server/internal/domain"
-	"github.com/inknironapps/bask-media-server/internal/fromplex"
+	"github.com/inknironapps/bask-media-server/internal/importing"
 	"github.com/inknironapps/bask-media-server/internal/scan"
 	"github.com/inknironapps/bask-media-server/internal/store"
 )
@@ -25,7 +25,7 @@ type house struct {
 	films map[string]int64
 	show  int64
 	ep    int64
-	opts  fromplex.Options
+	opts  importing.Options
 
 	// noPictures is a Plex that answers everything but those.
 	noPictures bool
@@ -161,13 +161,13 @@ func newHouse(t *testing.T) *house {
 		fmt.Fprintf(w, `{"MediaContainer":{%s}}`, body)
 	}))
 	t.Cleanup(plex.Close)
-	h.opts = fromplex.Options{DB: db, Address: plex.URL + "/", Token: "secret", User: *user, Household: true}
+	h.opts = importing.Options{DB: db, Address: plex.URL + "/", Token: "secret", User: *user, Household: true}
 	return h
 }
 
-func (h *house) run(t *testing.T) fromplex.Result {
+func (h *house) run(t *testing.T) importing.Result {
 	t.Helper()
-	result, err := fromplex.Run(context.Background(), h.opts, func(string, int, int) {})
+	result, err := importing.Run(context.Background(), h.opts, func(string, int, int) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestEverythingComesOver(t *testing.T) {
 	h := newHouse(t)
 	ctx := context.Background()
 	got := h.run(t)
-	want := fromplex.Result{
+	want := importing.Result{
 		Matched: 3, Missing: 1, Progress: 2, Plays: 2, OtherPlays: 1, Favourites: 1,
 		Playlists: 1, Collections: 1, Smart: 2, Dropped: 1,
 	}
@@ -263,12 +263,12 @@ func TestRunningItAgainTakesNothingBack(t *testing.T) {
 func TestAWrongTokenIsSaidPlainly(t *testing.T) {
 	h := newHouse(t)
 	h.opts.Token = "nope"
-	_, err := fromplex.Run(context.Background(), h.opts, func(string, int, int) {})
+	_, err := importing.Run(context.Background(), h.opts, func(string, int, int) {})
 	if err == nil || !strings.Contains(err.Error(), "token") || strings.Contains(err.Error(), "nope") {
 		t.Errorf("error = %v", err)
 	}
 	for _, address := range []string{"", "desktop:32400", "ftp://desktop"} {
-		if fromplex.Check(fromplex.Options{Address: address, Token: "x"}) == nil {
+		if importing.Check(importing.Options{Address: address, Token: "x"}) == nil {
 			t.Errorf("%q was taken for an address", address)
 		}
 	}
@@ -297,7 +297,7 @@ func TestPostersAndDetailsComeOverOnTheirOwn(t *testing.T) {
 	h.wantDetails(t)
 	ctx := context.Background()
 	got := h.run(t)
-	if want := (fromplex.Result{Matched: 3, Missing: 1, Described: 4, Pictures: 5}); got != want {
+	if want := (importing.Result{Matched: 3, Missing: 1, Described: 4, Pictures: 5}); got != want {
 		t.Errorf("result\n got %+v\nwant %+v", got, want)
 	}
 	if progress, err := h.db.Progress(ctx, h.user.ID, []int64{h.films["arrival"]}); err != nil || len(progress) != 0 {

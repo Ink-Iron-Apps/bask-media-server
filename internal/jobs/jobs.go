@@ -25,7 +25,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/detect"
 	"github.com/inknironapps/bask-media-server/internal/domain"
 	"github.com/inknironapps/bask-media-server/internal/enrich"
-	"github.com/inknironapps/bask-media-server/internal/fromplex"
+	"github.com/inknironapps/bask-media-server/internal/importing"
 	"github.com/inknironapps/bask-media-server/internal/metadata"
 	"github.com/inknironapps/bask-media-server/internal/metadata/tmdb"
 	"github.com/inknironapps/bask-media-server/internal/scan"
@@ -217,18 +217,18 @@ func (r *Runner) Start(ctx context.Context, kind Kind, sectionID int64) (Job, er
 	return r.launch(ctx, kind, target, work)
 }
 
-// StartImport begins bringing over what a Plex server knows.
+// StartImport begins bringing over what another server knows.
 //
 // Apart from Start because it needs to be told things: which server, and
 // whose account here it is for. The token lives as long as the job does and
 // is written nowhere.
-func (r *Runner) StartImport(ctx context.Context, opts fromplex.Options) (Job, error) {
-	if err := fromplex.Check(opts); err != nil {
+func (r *Runner) StartImport(ctx context.Context, opts importing.Options) (Job, error) {
+	if err := importing.Check(opts); err != nil {
 		return Job{}, fmt.Errorf("%w: %s", ErrUnavailable, err)
 	}
 	opts.DB, opts.Artwork = r.DB, r.Artwork
 	return r.launch(ctx, KindImport, opts.User.Username, func(ctx context.Context, rep report) error {
-		result, err := fromplex.Run(ctx, opts, fromplex.Report(rep))
+		result, err := importing.Run(ctx, opts, importing.Report(rep))
 		if err != nil {
 			return err
 		}

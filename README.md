@@ -60,11 +60,12 @@ and the Plex vocabulary never reaches storage or scanning.
   request that has them all update themselves
 - Settings shared by every Bask client signed in to an account, so a change
   made on one device reaches the others
-- Moving from Plex: what was watched and when, resume positions, favourites,
-  and the playlists and collections made by hand, matched by file path, and
-  the posters, summaries and casts, so no metadata key is needed. It is
-  under Settings in the admin interface, changes nothing on the Plex server,
-  and can be run again
+- Moving from Plex, Jellyfin or Emby: what was watched and when, resume
+  positions, favourites, and the playlists and collections made by hand,
+  matched by file path, and the posters, summaries and casts, so no metadata
+  key is needed. It is under Settings in the admin interface, changes nothing
+  on the other server, and can be run again. Jellyfin and Emby keep only the
+  last time each thing was watched, so that is all the history there is to copy
 - Backups of the database, taken while the server runs — nightly by default,
   on a button in the interface, kept to the newest seven and downloadable, so
   the one thing here that a scan cannot rebuild has copies

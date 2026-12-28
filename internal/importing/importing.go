@@ -1,4 +1,5 @@
-// Package fromplex brings over what a Plex server knows about a household:
+// Package importing brings over what a Plex, Jellyfin or Emby server knows
+// about a household:
 // what has been watched and when, how far into things people are, and the
 // playlists and collections somebody arranged by hand.
 //
@@ -10,17 +11,19 @@
 // thing both servers read from the same place, and which cannot confuse two
 // films with one name.
 //
-// Nothing is written to Plex. Everything here can be run again: what is newer
+// Nothing is written to the other server. Everything here can be run again: what is newer
 // on this server is left alone, and what came over before is not added twice.
 //
 // Smart playlists and collections stay behind, and are counted. They are
 // questions rather than lists, and a list of last month's answers under the
 // same name would be wrong a little more every day.
-package fromplex
+package importing
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -39,17 +42,34 @@ const ownerAccount = 1
 // server.
 const favouriteRating = 6
 
+// From is the kind of server an import reads.
+type From string
+
+const (
+	FromPlex From = "plex"
+	// FromJellyfin is Emby as well, which it was made from and still answers
+	// like. Which of the two it is gets asked, not guessed.
+	FromJellyfin From = "jellyfin"
+)
+
 // Options is one import.
 type Options struct {
+	// From is [FromPlex] unless it says otherwise.
+	From    From
 	DB      *store.DB
 	Address string
 	Token   string
+
+	// Theirs is the name of the account over there whose watching it is.
+	// Empty is the server's first administrator. Plex numbers its owner, and
+	// has no need of it.
+	Theirs string
 
 	// User is the account on this server that the household half belongs to.
 	User domain.User
 
 	// Household is what somebody did: watched state, history and lists.
-	// Details is what Plex knows about the things themselves.
+	// Details is what the server knows about the things themselves.
 	Household bool
 	Details   bool
 
@@ -60,7 +80,7 @@ type Options struct {
 // Result is what came over, and what did not.
 type Result struct {
 	Matched     int // files both servers have
-	Missing     int // files only Plex has
+	Missing     int // files only the other server has
 	Progress    int
 	Plays       int
 	OtherPlays  int // plays by other people
@@ -72,7 +92,7 @@ type Result struct {
 	Dropped     int // list entries for something not here
 	Described   int // things given details they did not have
 	Pictures    int
-	Lost        int // pictures Plex could not supply
+	Lost        int // pictures that could not be had
 }
 
 // String is the line somebody reads when it is over.
@@ -102,32 +122,86 @@ func (r Result) String() string {
 // Report is told where the import has got to.
 type Report func(note string, done, total int)
 
+// source is a server being read, answering in Plex's shape whichever it is:
+// that is the shape this began with, and it has room for the other.
+type source interface {
+	name() string
+	sections(ctx context.Context) ([]directory, error)
+	// leaves is every file in a library.
+	leaves(ctx context.Context, section directory, page pageFunc) error
+	// history is oldest first.
+	history(ctx context.Context, page pageFunc) error
+	playlists(ctx context.Context) ([]row, error)
+	playlistItems(ctx context.Context, key string) ([]row, error)
+	collections(ctx context.Context, section directory) ([]row, error)
+	collectionItems(ctx context.Context, key string) ([]row, error)
+	details(ctx context.Context, keys []string) ([]row, error)
+
+	// picture is the address of an image as a JPEG that fills this box, and
+	// do fetches it.
+	picture(from string, width, height int) string
+	do(ctx context.Context, target, accept string) (*http.Response, error)
+
+	// cleanPoster is another poster to use for a thing whose own has been
+	// drawn on, or nothing.
+	cleanPoster(ctx context.Context, r row) string
+}
+
+type pageFunc func(rows []row, done, total int) error
+
+func newSource(opts Options) (source, error) {
+	switch opts.From {
+	case FromPlex, "":
+		return newPlex(opts.Address, opts.Token)
+	case FromJellyfin:
+		return newJellyfin(opts.Address, opts.Token, opts.Theirs)
+	}
+	return nil, fmt.Errorf("nothing here can read a %q server", opts.From)
+}
+
+// serverAddress is what somebody typed as one, checked.
+func serverAddress(typed, example string) (string, error) {
+	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(typed), "/"))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", errors.New("that is not a server address: it should look like " + example)
+	}
+	return parsed.String(), nil
+}
+
+func newHTTP() *http.Client {
+	return &http.Client{
+		Timeout: 2 * time.Minute,
+		// A redirect would carry the token to wherever it points.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 type importer struct {
 	Options
-	plex   *client
+	source source
 	report Report
 	result Result
 
-	// items is what each of Plex's keys is here: files, and the seasons and
+	// items is what each of the other server's keys is here: files, and the seasons and
 	// series above them.
 	items map[string]int64
 }
 
 // Check reports whether the options could work, before anything is started.
 func Check(opts Options) error {
-	_, err := newClient(opts.Address, opts.Token)
+	_, err := newSource(opts)
 	return err
 }
 
 // Run imports everything and says what it did.
 func Run(ctx context.Context, opts Options, report Report) (Result, error) {
-	plex, err := newClient(opts.Address, opts.Token)
+	from, err := newSource(opts)
 	if err != nil {
 		return Result{}, err
 	}
-	in := &importer{Options: opts, plex: plex, report: report, items: map[string]int64{}}
+	in := &importer{Options: opts, source: from, report: report, items: map[string]int64{}}
 
-	sections, err := plex.get(ctx, "/library/sections", nil)
+	sections, err := from.sections(ctx)
 	if err != nil {
 		return Result{}, err
 	}
@@ -141,7 +215,7 @@ func Run(ctx context.Context, opts Options, report Report) (Result, error) {
 		steps = append(steps, in.details)
 	}
 	for _, step := range steps {
-		if err := step(ctx, sections.Directory); err != nil {
+		if err := step(ctx, sections); err != nil {
 			return in.result, err
 		}
 	}
@@ -168,16 +242,13 @@ func (in *importer) library(ctx context.Context, sections []directory) error {
 		return err
 	}
 	for _, section := range sections {
-		kind := leafType(section.Type)
-		if kind == "" {
+		if leafType(section.Type) == "" {
 			continue
 		}
-		query := url.Values{"type": {kind}, "excludeFields": {"summary"}}
-		err := in.plex.each(ctx, "/library/sections/"+url.PathEscape(section.Key)+"/all", query,
-			func(rows []row, done, total int) error {
-				in.report("reading "+section.Title, done, total)
-				return in.leaves(ctx, rows, paths)
-			})
+		err := in.source.leaves(ctx, section, func(rows []row, done, total int) error {
+			in.report("reading "+section.Title, done, total)
+			return in.leaves(ctx, rows, paths)
+		})
 		if err != nil {
 			return err
 		}
@@ -292,7 +363,7 @@ func progressOf(r row) (domain.Progress, bool) {
 }
 
 func (in *importer) history(ctx context.Context, _ []directory) error {
-	return in.plex.each(ctx, "/status/sessions/history/all", url.Values{"sort": {"viewedAt:asc"}},
+	return in.source.history(ctx,
 		func(rows []row, done, total int) error {
 			in.report("reading the history", done, total)
 			plays := make([]store.NewWatch, 0, len(rows))
@@ -306,11 +377,11 @@ func (in *importer) history(ctx context.Context, _ []directory) error {
 				}
 				play := store.NewWatch{
 					UserID: in.User.ID, Name: in.User.Username,
-					// Zero for something Plex no longer has. The titles are
+					// Zero for something the server no longer has. The titles are
 					// the record either way.
 					ItemID: in.items[r.RatingKey],
 					Title:  r.Title, Kind: domain.Kind(r.Type),
-					Surface: "plex", Client: "Plex",
+					Surface: strings.ToLower(in.source.name()), Client: in.source.name(),
 					Started: store.ImportedAt(r.ViewedAt),
 					Length:  time.Duration(r.Duration) * time.Millisecond,
 				}
@@ -333,7 +404,7 @@ func underTitle(r row) string {
 }
 
 func (in *importer) playlists(ctx context.Context, _ []directory) error {
-	lists, err := in.plex.all(ctx, "/playlists")
+	lists, err := in.source.playlists(ctx)
 	if err != nil {
 		return err
 	}
@@ -356,7 +427,7 @@ func (in *importer) playlists(ctx context.Context, _ []directory) error {
 			in.result.Kept++
 			continue
 		}
-		ids, err := in.members(ctx, "/playlists/"+url.PathEscape(list.RatingKey)+"/items")
+		ids, err := in.members(in.source.playlistItems(ctx, list.RatingKey))
 		if err != nil {
 			return err
 		}
@@ -393,7 +464,7 @@ func (in *importer) collections(ctx context.Context, sections []directory) error
 		if leafType(section.Type) == "" {
 			continue
 		}
-		lists, err := in.plex.all(ctx, "/library/sections/"+url.PathEscape(section.Key)+"/collections")
+		lists, err := in.source.collections(ctx, section)
 		if err != nil {
 			return err
 		}
@@ -407,7 +478,7 @@ func (in *importer) collections(ctx context.Context, sections []directory) error
 			if found && collection.Smart != nil {
 				continue
 			}
-			ids, err := in.members(ctx, "/library/collections/"+url.PathEscape(list.RatingKey)+"/children")
+			ids, err := in.members(in.source.collectionItems(ctx, list.RatingKey))
 			if err != nil {
 				return err
 			}
@@ -461,8 +532,7 @@ func (in *importer) addTo(ctx context.Context, id int64, ids []int64) error {
 }
 
 // members is what a list holds, as this library's own items, in its order.
-func (in *importer) members(ctx context.Context, path string) ([]int64, error) {
-	rows, err := in.plex.all(ctx, path)
+func (in *importer) members(rows []row, err error) ([]int64, error) {
 	if err != nil {
 		return nil, err
 	}
