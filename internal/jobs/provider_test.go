@@ -70,3 +70,14 @@ func TestBasksServiceStandsInForAKeyOnlyWhereItMay(t *testing.T) {
 	}
 	http.DefaultClient.CloseIdleConnections()
 }
+
+func TestAShelfIsCalledWhatItHolds(t *testing.T) {
+	for from, want := range map[string]string{
+		"Batman in film": "Batman", "Jack Ryan film series": "Jack Ryan", "Bourne franchise": "Bourne",
+		"Thor Collection": "Thor", "The Dark Knight trilogy": "The Dark Knight trilogy", "Films": "Films",
+	} {
+		if got := plainName(from); got != want {
+			t.Errorf("%q became %q, want %q", from, got, want)
+		}
+	}
+}

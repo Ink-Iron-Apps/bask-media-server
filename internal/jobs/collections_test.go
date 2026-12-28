@@ -66,7 +66,8 @@ func TestCollectionsAreGatheredAndLeftAloneOnceTouched(t *testing.T) {
 	source := &fakeGroups{
 		group("Q1", "Thor", false, "2", "1"),
 		group("Q2", "Marvel", true, "1", "2", "3"),
-		// The same films under a longer name, and a series of one.
+		// The same films under a longer name, which is no second shelf and
+		// does not reorder the first, and a series of one.
 		group("Q3", "Thor in film", false, "1", "2"),
 		group("Q4", "Iron Man", false, "3", "999"),
 		group("Q5", "Alien", false, "4", "5"),

@@ -93,7 +93,9 @@ func (r *Runner) collections(ctx context.Context, rep report) error {
 	}
 
 	names, sets := map[string]bool{}, map[string]bool{}
+	titleOf := map[int64]domain.Collection{}
 	for _, collection := range existing {
+		titleOf[collection.ID] = collection
 		if !ours[collection.ID] {
 			names[bareName(collection.Title)] = true
 			sets[sameSet(contents[collection.ID])] = true
@@ -122,6 +124,11 @@ func (r *Runner) collections(ctx context.Context, rep report) error {
 				return err
 			}
 			made++
+		} else if had := titleOf[id]; had.Title != one.title && !names[bareName(one.title)] {
+			// Known by another name over there now, or by a plainer one here.
+			if err := r.DB.UpdateCollection(ctx, id, one.title, had.Summary); err != nil {
+				return err
+			}
 		}
 		if !slices.Equal(contents[id], one.items) {
 			if err := r.DB.SetCollectionItems(ctx, id, one.items); err != nil {
@@ -163,14 +170,14 @@ func shelves(groups []wikidata.Group, titles []store.Identified) []shelf {
 		// the universe are a single shelf holding both.
 		into := byName[bareName(group.Name)]
 		if into == nil {
-			into = &gathered{shelf: shelf{source: group.ID, title: group.Name}, entries: map[int64]entry{}}
+			into = &gathered{shelf: shelf{source: group.ID, title: plainName(group.Name)}, entries: map[int64]entry{}}
 			byName[bareName(group.Name)] = into
 			all = append(all, into)
 		}
 		into.universe = into.universe || group.Universe
 		for _, member := range group.Members {
 			for _, item := range have[member.Title] {
-				if known, ok := into.entries[item.ID]; !ok || member.Order < known.order {
+				if known, ok := into.entries[item.ID]; !ok || math.IsInf(known.order, 1) {
 					into.entries[item.ID] = entry{item, member.Order}
 				}
 			}
@@ -210,14 +217,26 @@ func shelves(groups []wikidata.Group, titles []store.Identified) []shelf {
 	return out
 }
 
-// bareName is a collection's name without the word that only says it is one,
-// so "Thor" and "Thor Collection" are the same thing.
-func bareName(title string) string {
-	name := strings.ToLower(strings.TrimSpace(title))
-	for _, suffix := range []string{" collection", " film series", " series"} {
-		name = strings.TrimSuffix(name, suffix)
+// kindWords are the endings of a name that only say what sort of thing it is.
+// The longer ones first, since only one comes off.
+var kindWords = []string{" collection", " film series", " feature films", " feature film", " franchise", " in film", " series", " films"}
+
+// plainName is a name without such an ending: a shelf of films called Batman
+// need not say it is Batman in film.
+func plainName(title string) string {
+	title = strings.TrimSpace(title)
+	for _, word := range kindWords {
+		if at := len(title) - len(word); at > 0 && strings.EqualFold(title[at:], word) {
+			return title[:at]
+		}
 	}
-	return store.SortTitle(name)
+	return title
+}
+
+// bareName is a name to compare by, so "Thor" and "Thor Collection" are the
+// same thing.
+func bareName(title string) string {
+	return store.SortTitle(strings.ToLower(plainName(title)))
 }
 
 // sameSet is equal for two lists of the same items in any order.
