@@ -35,7 +35,7 @@ type house struct {
 var described = map[string]string{
 	"1": `{"ratingKey":"1","type":"movie","summary":"Twelve ships.","contentRating":"PG-13","studio":"Paramount",
 		"originallyAvailableAt":"2016-11-11","thumb":"/library/metadata/1/thumb/5","art":"/library/metadata/1/art/5",
-		"Guid":[{"id":"imdb://tt2543164"},{"id":"tmdb://329865"}],"Genre":[{"tag":"Drama"}],
+		"guid":"plex://movie/5d77","Guid":[{"id":"imdb://tt2543164"},{"id":"tmdb://329865"}],"Genre":[{"tag":"Drama"}],
 		"Director":[{"tag":"Denis Villeneuve"}],
 		"Role":[{"tag":"Amy Adams","role":"Louise Banks","thumb":"https://metadata.example/amy.jpg"},{"tag":"Jeremy Renner","role":"Ian"}]}`,
 	"2":  `{"ratingKey":"2","type":"movie","summary":"Potatoes.","contentRating":"tmdb"}`,
@@ -102,7 +102,7 @@ func newHouse(t *testing.T) *house {
 	answers := map[string]string{
 		"/library/sections": `"Directory":[{"key":"8","type":"movie","title":"Movies"},{"key":"9","type":"show","title":"TV"},{"key":"3","type":"photo","title":"Photos"}]`,
 		"/library/sections/8/all": `"totalSize":3,"Metadata":[
-			{"ratingKey":"1","type":"movie","viewCount":2,"lastViewedAt":1700000000,"duration":6000000,"userRating":10,` + file(arrival) + `},
+			{"ratingKey":"1","guid":"plex://movie/5d77","type":"movie","viewCount":2,"lastViewedAt":1700000000,"duration":6000000,"userRating":10,` + file(arrival) + `},
 			{"ratingKey":"2","type":"movie","viewCount":1,"viewOffset":600000,"lastViewedAt":1700000500,"duration":8000000,` + file(martian) + `},
 			{"ratingKey":"3","type":"movie","viewCount":1,"lastViewedAt":1700000000,"Media":[{"Part":[{"file":"P:\\gone.mkv"}]}]}]`,
 		"/library/sections/9/all": `"Metadata":[{"ratingKey":"12","parentRatingKey":"11","grandparentRatingKey":"10","type":"episode",` + file(part) + `}]`,

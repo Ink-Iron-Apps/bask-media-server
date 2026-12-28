@@ -57,9 +57,7 @@ type row struct {
 	Producer      []tag  `json:"Producer"`
 	Role          []tag  `json:"Role"`
 	Label         []tag  `json:"Label"`
-	Guid          []struct {
-		ID string `json:"id"`
-	} `json:"Guid"`
+	Guid          guids  `json:"Guid"`
 
 	// Key is the address of a picture, in a list of the ones on offer.
 	Key string `json:"key"`
@@ -79,6 +77,23 @@ type tag struct {
 	Tag   string `json:"tag"`
 	Role  string `json:"role"`
 	Thumb string `json:"thumb"`
+}
+
+// guids are the names other catalogues have for a thing.
+//
+// Its own type because Plex sends two attributes that differ only in case:
+// "guid", its own name for it, and "Guid", this list. The decoder here takes
+// either for the other, so the one that is not a list is passed over.
+type guids []struct {
+	ID string `json:"id"`
+}
+
+func (g *guids) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || data[0] != '[' {
+		return nil
+	}
+	type list guids
+	return json.Unmarshal(data, (*list)(g))
 }
 
 func (r row) smart() bool {
