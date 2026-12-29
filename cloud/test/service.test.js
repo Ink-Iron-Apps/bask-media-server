@@ -5,6 +5,7 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import worker from "../src/index.js";
+import { hash } from "../src/crypto.js";
 import schema from "../schema.sql?raw";
 
 // A signing key generated once for the suite. Ed25519 private keys are cheap
@@ -700,6 +701,65 @@ describe("the pages", () => {
     expect(opened.text).not.toContain('action="/web/invite/accept"');
     const tried = await visit("POST", "/web/invite/accept", { cookie, fields: { code } });
     expect(tried.status).toBe(403);
+  });
+
+  /** resetLink leaves a link for this address, as good for as many seconds. */
+  async function resetLink(email, seconds = 600) {
+    const token = "reset-" + crypto.randomUUID();
+    const time = Math.floor(Date.now() / 1000);
+    await env.DB.prepare(
+      `INSERT INTO password_resets (token_hash, account_id, expires_at, created_at)
+       SELECT ?, id, ?, ? FROM accounts WHERE email_folded = ?`,
+    )
+      .bind(await hash(token), time + seconds, time, email)
+      .run();
+    return token;
+  }
+
+  it("sets a new password from a link, once, and signs everything else out", async () => {
+    const before = await signedIn("rae@example.com");
+    const bystander = await signedIn("sam@example.com");
+    const token = await resetLink("rae@example.com");
+    const spare = await resetLink("rae@example.com");
+
+    const opened = await visit("GET", "/reset/" + token, { site: "cross-site" });
+    expect(opened.status).toBe(200);
+    expect(opened.text).toContain("rae@example.com");
+    const short = await visit("POST", "/web/reset", { fields: { token, password: "short" } });
+    expect(short.status).toBe(400);
+
+    const fields = { token, password: "a-brand-new-password" };
+    expect((await visit("POST", "/web/reset", { fields, site: "cross-site" })).status).toBe(403);
+    const saved = await visit("POST", "/web/reset", { fields });
+    expect(saved.location).toBe("/servers");
+    const after = saved.cookie.split(";")[0];
+    expect((await visit("GET", "/servers", { cookie: after })).status).toBe(200);
+
+    expect((await visit("GET", "/servers", { cookie: before })).status).toBe(303);
+    expect((await visit("GET", "/servers", { cookie: bystander })).status).toBe(200);
+    const sign = (password) =>
+      call("POST", "/sessions", { body: { email: "rae@example.com", password } });
+    expect((await sign("a-long-enough-password")).status).toBe(401);
+    expect((await sign("a-brand-new-password")).status).toBe(200);
+
+    for (const used of [token, spare]) {
+      expect((await visit("GET", "/reset/" + used)).status).toBe(410);
+      const again = await visit("POST", "/web/reset", {
+        fields: { token: used, password: "somebody-elses-choice" },
+      });
+      expect(again.status).toBe(410);
+      expect(again.cookie).toBeNull();
+    }
+  });
+
+  it("refuses a reset link that has run out", async () => {
+    await signedIn("rae@example.com");
+    const token = await resetLink("rae@example.com", -1);
+    expect((await visit("GET", "/reset/" + token)).status).toBe(410);
+    const fields = { token, password: "a-brand-new-password" };
+    expect((await visit("POST", "/web/reset", { fields })).status).toBe(410);
+    const old = { email: "rae@example.com", password: "a-long-enough-password" };
+    expect((await call("POST", "/sessions", { body: old })).status).toBe(200);
   });
 
   it("keeps a scanned code through signing in", async () => {

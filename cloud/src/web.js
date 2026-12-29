@@ -339,6 +339,34 @@ function signInPage({ message = "", email = "", next = "" } = {}) {
   });
 }
 
+function resetPage(token, account, { message = "" } = {}) {
+  return shell({
+    title: "Choose a new password",
+    lead: "Every browser and device signed in to this account will be signed out.",
+    body: `
+    ${problem(message)}
+    <form class="card" method="post" action="/web/reset">
+      <input type="hidden" name="token" value="${escape(token)}">
+      <label for="email">Email address</label>
+      <input id="email" type="email" autocomplete="username" readonly value="${escape(account.email)}">
+
+      <label for="password">New password <span class="hint">at least ten characters</span></label>
+      <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+
+      <button type="submit">Save and sign in</button>
+    </form>`,
+  });
+}
+
+function spentResetPage() {
+  return shell({
+    title: "This link cannot be used",
+    body: `
+    ${problem("It has expired, or it has been used already.")}
+    <p class="aside"><a href="/">Sign in</a></p>`,
+  });
+}
+
 function signUpPage({ message = "", email = "", name = "" } = {}) {
   return shell({
     title: "Create an account",
@@ -493,6 +521,13 @@ export async function webRoute(request, env, url, path, method) {
     return page(invitePage(invited[1], invitation, account, { existing }));
   }
 
+  const reset = path.match(/^\/reset\/([A-Za-z0-9_-]{1,128})$/);
+  if (method === "GET" && reset) {
+    if (!(await limit(env, "reset:" + clientAddress(request)))) return tooMany();
+    const account = await resetFor(env, reset[1]);
+    return account ? page(resetPage(reset[1], account)) : page(spentResetPage(), 410);
+  }
+
   if (method === "GET" && path === "/servers") {
     const account = await sessionAccount(request, env);
     if (!account) return redirect("/");
@@ -523,6 +558,8 @@ async function webPost(request, env, url, path) {
       return signInSubmit(request, env, fields);
     case "/web/sign-up":
       return signUpSubmit(request, env, fields);
+    case "/web/reset":
+      return resetSubmit(request, env, fields);
     case "/web/invite/accept":
     case "/web/invite/sign-in":
     case "/web/invite/sign-up":
@@ -589,6 +626,22 @@ async function signUpSubmit(request, env, fields) {
   return redirect("/servers", { "set-cookie": sessionCookie(token) });
 }
 
+async function resetSubmit(request, env, fields) {
+  if (!(await limit(env, "reset:" + clientAddress(request)))) return tooMany();
+
+  const token = String(fields.token || "").slice(0, 128);
+  const password = String(fields.password || "");
+  const account = await resetFor(env, token);
+  if (!account) return page(spentResetPage(), 410);
+
+  const again = (message) => page(resetPage(token, account, { message }), 400);
+  if (password.length < 10) return again("A password needs at least ten characters.");
+  if (password.length > 512) return again("That password is unreasonably long.");
+  if (!(await resetPassword(env, token, password))) return page(spentResetPage(), 410);
+
+  return redirect("/servers", { "set-cookie": sessionCookie(await issueBrowser(env, account.id)) });
+}
+
 async function claimSubmit(request, env) {
   const account = await sessionAccount(request, env);
   if (!account) return redirect("/");
@@ -623,12 +676,12 @@ async function linkSubmit(request, env, fields) {
    comparison is exactly the kind of thing that drifts. */
 
 let authenticate, createAccount, issueBrowser, mintClaimToken, serversFor, approveCode;
-let invitationFor, redeemInvitation;
+let invitationFor, redeemInvitation, resetFor, resetPassword;
 
 export function useOperations(operations) {
   ({ authenticate, createAccount, issueBrowser, mintClaimToken, serversFor, approveCode } =
     operations);
-  ({ invitationFor, redeemInvitation } = operations);
+  ({ invitationFor, redeemInvitation, resetFor, resetPassword } = operations);
 }
 
 /* ---------- styling ---------- */

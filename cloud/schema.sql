@@ -108,3 +108,14 @@ CREATE TABLE IF NOT EXISTS invitations (
     created_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS invitations_server ON invitations(server_id);
+
+-- A way back in for somebody who has forgotten their password. The link is as
+-- good as the password while it lasts, so it is short-lived, works once, and
+-- only its hash is kept.
+CREATE TABLE IF NOT EXISTS password_resets (
+    token_hash TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS password_resets_account ON password_resets(account_id);

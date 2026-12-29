@@ -58,6 +58,8 @@ useOperations({
   approveCode,
   invitationFor,
   redeemInvitation,
+  resetFor,
+  resetPassword,
   issueBrowser: (env, accountID) => issueClient(env, accountID, "browser"),
 });
 
@@ -264,6 +266,48 @@ async function authenticate(env, email, password) {
   const derived = await derive(password, salt);
   if (!account || !sameSecret(derived, account.password_hash)) return null;
   return { id: account.id, email: account.email, name: account.name };
+}
+
+/** resetFor is the account a reset link belongs to, or null once it is spent. */
+async function resetFor(env, token) {
+  return env.DB.prepare(
+    `SELECT a.id, a.email, a.name
+       FROM password_resets r JOIN accounts a ON a.id = r.account_id
+      WHERE r.token_hash = ? AND r.expires_at > ?`,
+  )
+    .bind(await hash(token), now())
+    .first();
+}
+
+/**
+ * resetPassword spends a reset link on a new password, and says whether it did.
+ *
+ * Everything signed in to the account is signed out, browsers and devices
+ * alike: somebody resetting a password may be doing it because another person
+ * knows the old one. One batch, which D1 runs as a transaction, so a link
+ * cannot be spent twice and cannot be spent without the password changing.
+ */
+async function resetPassword(env, token, password) {
+  const salt = random(16);
+  const derived = await derive(password, salt);
+  const digest = await hash(token);
+  const time = now();
+  const owner = `(SELECT account_id FROM password_resets WHERE token_hash = ? AND expires_at > ?)`;
+  const [changed] = await env.DB.batch([
+    env.DB.prepare(`UPDATE accounts SET password_hash = ?, password_salt = ? WHERE id = ${owner}`).bind(
+      derived,
+      salt,
+      digest,
+      time,
+    ),
+    ...["clients", "link_requests", "claim_tokens"].map((table) =>
+      env.DB.prepare(`DELETE FROM ${table} WHERE account_id = ${owner}`).bind(digest, time),
+    ),
+    // Last, since the rest find the account through it. Any other link sent to
+    // the same person goes with it.
+    env.DB.prepare(`DELETE FROM password_resets WHERE account_id = ${owner}`).bind(digest, time),
+  ]);
+  return changed.meta.changes > 0;
 }
 
 async function issueClient(env, accountID, label) {
