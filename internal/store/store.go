@@ -102,8 +102,15 @@ func Open(ctx context.Context, path string) (*DB, error) {
 //   - foreign_keys, so a deleted section cannot leave orphaned items behind.
 //   - synchronous NORMAL, which under WAL loses at most the last transaction on
 //     a power cut. A rescan rebuilds anything lost; a slow scanner is forever.
+//
+// And one that is not a pragma. _txlock=immediate takes the write lock when a
+// transaction begins. Every transaction here writes, and most read first; one
+// that starts as a reader is refused outright when it turns to writing if
+// anybody else wrote in between, and no timeout applies to that. Waiting at
+// the start is a wait the busy timeout does cover.
 func dsn(path string) string {
 	pragmas := []string{
+		"_txlock=immediate",
 		"_pragma=journal_mode(WAL)",
 		"_pragma=busy_timeout(30000)",
 		"_pragma=foreign_keys(on)",
