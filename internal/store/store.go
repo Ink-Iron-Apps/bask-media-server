@@ -918,6 +918,16 @@ var migrations = []string{
 	// Migration: what is new in one library, which every home screen asks
 	// for, without reading and sorting the whole of it.
 	`CREATE INDEX items_section_kind_added ON items(section_id, kind, added_at)`,
+
+	// Migration: what was read out of each file, so that a scan opens only
+	// the files that are new or have changed.
+	`CREATE TABLE probes (
+		path        TEXT PRIMARY KEY,
+		size        INTEGER NOT NULL,
+		modified_at INTEGER NOT NULL,
+		version     INTEGER NOT NULL,
+		answer      BLOB NOT NULL
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

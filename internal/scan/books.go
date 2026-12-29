@@ -474,7 +474,7 @@ func (s *Scanner) bookFound(ctx context.Context, section domain.Section, f found
 		narrator string
 	)
 	if s.Prober != nil {
-		if info, err := s.Prober.Probe(ctx, f.path); err == nil {
+		if info, err := s.probe(ctx, f); err == nil {
 			duration, chapters = info.Duration, info.Chapters
 			tags = Tags{
 				Title: info.Tags.Title, Artist: info.Tags.Artist, AlbumArtist: info.Tags.AlbumArtist,

@@ -252,6 +252,9 @@ func (s *Scanner) run(ctx context.Context, section domain.Section, places []Plac
 
 	// A few folders are not the library, so they do not reset its schedule.
 	if places == nil {
+		if err := s.DB.ForgetProbes(ctx); err != nil {
+			return result, err
+		}
 		if err := s.DB.MarkSectionScanned(ctx, section.ID, time.Now().UTC()); err != nil {
 			return result, err
 		}
@@ -467,7 +470,7 @@ func (s *Scanner) toFound(ctx context.Context, section domain.Section, f found) 
 		probed        bool
 	)
 	if s.Prober != nil {
-		if info, err := s.Prober.Probe(ctx, f.path); err == nil {
+		if info, err := s.probe(ctx, f); err == nil {
 			duration, chapters, probed = info.Duration, info.Chapters, true
 			subtitles = embeddedSubtitles(info)
 			streams = pictureAndSound(info)
@@ -574,7 +577,7 @@ func (s *Scanner) trackFound(ctx context.Context, section domain.Section, f foun
 		tags     Tags
 	)
 	if s.Prober != nil {
-		if info, err := s.Prober.Probe(ctx, f.path); err == nil {
+		if info, err := s.probe(ctx, f); err == nil {
 			duration = info.Duration
 			tags = Tags{
 				Title:       info.Tags.Title,
