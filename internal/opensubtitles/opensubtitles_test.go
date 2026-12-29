@@ -58,7 +58,7 @@ func newFakeService(t *testing.T) *fakeService {
 		fake.downloads++
 		if fake.quota {
 			// What the service says when the day's allowance is gone.
-			http.Error(w, "quota", http.StatusTooManyRequests)
+			http.Error(w, "quota", http.StatusNotAcceptable)
 			return
 		}
 		var body struct {

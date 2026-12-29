@@ -244,6 +244,7 @@ function jobLine(job, onCancel) {
       : job.kind === 'backup' ? 'Backing up'
         : job.kind === 'import' ? 'Importing from Plex for ' + job.target
           : job.kind === 'timing' ? 'Checking subtitle timing'
+          : job.kind === 'subtitles' ? 'Looking for better subtitles'
           : job.kind === 'collections' ? 'Gathering film series'
             : 'Detecting markers';
   const parts = [
@@ -2302,7 +2303,11 @@ views.subtitles = async function (main) {
       el('div', { class: 'head' },
         el('div', {}, el('h1', { text: 'Subtitles' }),
           el('p', { class: 'muted', text: 'Whether each subtitle file beside a video is in time with what is said in it. Subtitles inside a video were timed with it and are not checked.' })),
-        el('button', { class: 'primary', on: { click: () => startJob('timing') }, text: 'Check subtitles' })),
+        el('div', { class: 'row' },
+          counts.unrelated > 0
+            ? el('button', { on: { click: () => startJob('subtitles') }, text: 'Find better ones', title: 'Look for another subtitle where none beside a video matches it' })
+            : null,
+          el('button', { class: 'primary', on: { click: () => startJob('timing') }, text: 'Check subtitles' }))),
       el('div', { class: 'tiles' }, [
         ['In time', counts.right],
         ['Corrected', counts.wrong],
@@ -2353,6 +2358,7 @@ views.settings = async function (main) {
   const enrichEvery = passEvery('enrich-every', settings.enrichEvery);
   const markersEvery = passEvery('markers-every', settings.markersEvery);
   const timingEvery = passEvery('timing-every', settings.timingEvery);
+  const subtitlesEvery = passEvery('subtitles-every', settings.subtitlesEvery);
   const collectionsEvery = passEvery('collections-every', settings.collectionsEvery);
 
   const tvdbPin = el('input', {
@@ -2442,6 +2448,8 @@ views.settings = async function (main) {
       el('label', { for: 'markers-every', text: 'Find intros and credits' }), markersEvery,
       el('p', { class: 'muted', text: 'Each library decides whether these two touch it at all, in its own settings.' }),
       el('label', { for: 'timing-every', text: 'Check subtitle timing' }), timingEvery,
+      el('label', { for: 'subtitles-every', text: 'Find better subtitles' }), subtitlesEvery,
+      el('p', { class: 'muted', text: 'For videos whose subtitle files all belong to something else. Each one found on OpenSubtitles is compared with what is said in the video, and only one that matches is saved, beside the old one. It stops when the day\u2019s downloads are used up and carries on next time.' }),
       el('label', { for: 'collections-every', text: 'Gather film series and universes into collections' }), collectionsEvery,
       el('p', { class: 'muted', text: 'Asks Wikidata which films belong together, which sends it the TMDB numbers of the films and series here and nothing else. Your own collections are never touched, and one you delete or change stays as you left it.' }),
       el('div', { class: 'row' },
@@ -2455,6 +2463,7 @@ views.settings = async function (main) {
                   enrichEvery: Number(enrichEvery.value) || 0,
                   markersEvery: Number(markersEvery.value) || 0,
                   timingEvery: Number(timingEvery.value) || 0,
+                  subtitlesEvery: Number(subtitlesEvery.value) || 0,
                   collectionsEvery: Number(collectionsEvery.value) || 0,
                 });
                 toast('Saved.');

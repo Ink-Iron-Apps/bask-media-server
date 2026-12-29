@@ -881,6 +881,11 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, "read settings", err)
 		return
 	}
+	subtitlesEvery, err := s.DB.Minutes(r.Context(), store.KeySubtitlesEvery)
+	if err != nil {
+		s.fail(w, "read settings", err)
+		return
+	}
 	collectionsEvery, err := s.DB.Minutes(r.Context(), store.KeyCollectionsEvery)
 	if err != nil {
 		s.fail(w, "read settings", err)
@@ -918,6 +923,7 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		"timingEvery":  timingEvery,
 
 		"collectionsEvery": collectionsEvery,
+		"subtitlesEvery":   subtitlesEvery,
 	})
 }
 
@@ -940,6 +946,7 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request) {
 		TimingEvery  *int `json:"timingEvery"`
 
 		CollectionsEvery *int `json:"collectionsEvery"`
+		SubtitlesEvery   *int `json:"subtitlesEvery"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -1001,6 +1008,7 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request) {
 		{store.KeyEnrichEvery, body.EnrichEvery, "a metadata pass"},
 		{store.KeyMarkersEvery, body.MarkersEvery, "a marker pass"},
 		{store.KeyTimingEvery, body.TimingEvery, "a subtitle pass"},
+		{store.KeySubtitlesEvery, body.SubtitlesEvery, "a subtitle search"},
 		{store.KeyCollectionsEvery, body.CollectionsEvery, "a collections pass"},
 	} {
 		if interval.value == nil {

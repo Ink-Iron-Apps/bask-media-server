@@ -265,7 +265,8 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, int
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return fmt.Errorf("opensubtitles refused the key: %s", res.Status)
-	case http.StatusTooManyRequests, http.StatusPaymentRequired:
+	case http.StatusTooManyRequests, http.StatusPaymentRequired, http.StatusNotAcceptable:
+		// 406 is what a download past the day's allowance is answered with.
 		return ErrQuota
 	default:
 		return fmt.Errorf("opensubtitles: %s", res.Status)

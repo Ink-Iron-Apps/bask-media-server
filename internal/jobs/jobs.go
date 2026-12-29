@@ -96,6 +96,9 @@ const (
 	KindMarkers Kind = "markers"
 	// KindTiming listens whether subtitle files are in time.
 	KindTiming Kind = "timing"
+	// KindSubtitles looks for another subtitle where the ones beside a video
+	// follow what is said in it nowhere.
+	KindSubtitles Kind = "subtitles"
 	// KindCollections gathers film series and universes into collections.
 	KindCollections Kind = "collections"
 	// KindBackup writes a complete copy of the database beside it.
@@ -170,6 +173,10 @@ type Runner struct {
 	// Ear hears a video, to time its subtitles. Nil means no ffmpeg, and a
 	// timing job refuses.
 	Ear subsync.Ear
+
+	// Shop is where another subtitle is looked for. Nil means a subtitles job
+	// refuses.
+	Shop subsync.Shop
 
 	// BackupDir is where database copies are written. Empty means a folder
 	// beside the database.
@@ -406,6 +413,15 @@ func (r *Runner) prepare(ctx context.Context, kind Kind, sectionID int64) (func(
 		}
 		return r.timing, "", nil
 
+	case KindSubtitles:
+		if r.Ear == nil {
+			return nil, "", fmt.Errorf("%w: ffmpeg was not found, so audio cannot be read", ErrUnavailable)
+		}
+		if r.Shop == nil || !r.Shop.On(ctx) {
+			return nil, "", fmt.Errorf("%w: save an OpenSubtitles key first", ErrUnavailable)
+		}
+		return r.subtitles, "", nil
+
 	case KindCollections:
 		if r.Groups == nil {
 			return nil, "", fmt.Errorf("%w: nothing is set up to say which films belong together", ErrUnavailable)
@@ -562,6 +578,34 @@ func (r *Runner) timing(ctx context.Context, rep report) error {
 		r.logger().Warn("could not sweep subtitle timings", "error", err)
 	}
 	return nil
+}
+
+// subtitles looks for another subtitle where none of those beside a video
+// follow it.
+func (r *Runner) subtitles(ctx context.Context, rep report) error {
+	total, err := r.DB.MismatchedCount(ctx, time.Now())
+	if err != nil {
+		return err
+	}
+	finder := &subsync.Finder{DB: r.DB, Ear: r.Ear, Shop: r.Shop, Log: r.logger(), Pause: time.Second}
+	finder.Progress = func(result subsync.Found) {
+		rep(foundNote(result), result.Videos, max(total, result.Videos))
+	}
+	result, err := finder.Run(ctx)
+	if err != nil {
+		return err
+	}
+	rep(foundNote(result), result.Videos, max(total, result.Videos))
+	return nil
+}
+
+func foundNote(result subsync.Found) string {
+	note := fmt.Sprintf("%d video%s, %d given another subtitle, %d downloaded",
+		result.Videos, plural(result.Videos), result.Replaced, result.Downloads)
+	if result.OutOfDownloads {
+		note += "; no downloads left today"
+	}
+	return note
 }
 
 func timingNote(result subsync.Result) string {

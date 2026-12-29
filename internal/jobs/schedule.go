@@ -46,6 +46,7 @@ var serverPasses = []struct {
 	{KindEnrich, store.KeyEnrichEvery},
 	{KindMarkers, store.KeyMarkersEvery},
 	{KindTiming, store.KeyTimingEvery},
+	{KindSubtitles, store.KeySubtitlesEvery},
 	{KindCollections, store.KeyCollectionsEvery},
 }
 
@@ -159,6 +160,8 @@ func (r *Runner) waiting(ctx context.Context, kind Kind) (int, error) {
 		return stats.NeedsMarkers, nil
 	case KindTiming:
 		return stats.NeedsTiming, nil
+	case KindSubtitles:
+		return r.DB.MismatchedCount(ctx, time.Now())
 	case KindCollections:
 		// Never answered for good: a sequel changes a series without
 		// anything in the library changing. So the interval alone decides,

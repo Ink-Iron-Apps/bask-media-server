@@ -157,14 +157,45 @@ func (f *Fetcher) Fetch(ctx context.Context, item domain.Item, part domain.Part,
 		return nil, err
 	}
 
-	text, name, err := client.Download(ctx, fileID)
+	text, name, err := download(ctx, client, fileID)
 	if err != nil {
 		return nil, err
 	}
-	if len(text) == 0 {
-		return nil, errors.New("the service sent an empty subtitle")
-	}
+	return f.Keep(ctx, item, part, text, name, want)
+}
 
+// Look downloads one without keeping it, for somebody who wants to hear
+// whether it fits before it is put beside the film. It counts against the
+// day's allowance like any other, so the folder is checked first here too.
+func (f *Fetcher) Look(ctx context.Context, part domain.Part, handle string) (text []byte, name string, err error) {
+	client, err := f.client(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	fileID, err := fileIDOf(handle)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := writable(filepath.Dir(part.Path)); err != nil {
+		return nil, "", err
+	}
+	return download(ctx, client, fileID)
+}
+
+func download(ctx context.Context, client *opensubtitles.Client, fileID int64) ([]byte, string, error) {
+	text, name, err := client.Download(ctx, fileID)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(text) == 0 {
+		return nil, "", errors.New("the service sent an empty subtitle")
+	}
+	return text, name, nil
+}
+
+// Keep writes a downloaded subtitle beside the media and records it. Never
+// over another: see [sidecarPath].
+func (f *Fetcher) Keep(ctx context.Context, item domain.Item, part domain.Part, text []byte, name string, want Want) (*domain.Subtitle, error) {
 	path, codec := sidecarPath(part.Path, name, want)
 	if err := os.WriteFile(path, text, 0o644); err != nil {
 		return nil, fmt.Errorf("write the subtitle beside the film: %w", err)

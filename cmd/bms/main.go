@@ -465,6 +465,7 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 			return db.ServerValue(ctx, store.KeyOpenSubtitles)
 		},
 	}
+	runner.Shop = fetcher
 
 	// The link to the Bask account service, if this server has ever been
 	// claimed. Constructed unconditionally and cheaply: it reads nothing

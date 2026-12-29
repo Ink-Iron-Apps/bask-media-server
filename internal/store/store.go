@@ -928,6 +928,17 @@ var migrations = []string{
 		version     INTEGER NOT NULL,
 		answer      BLOB NOT NULL
 	)`,
+
+	// Migration: which subtitles on offer have been listened to for a video
+	// and did not follow it, so that a day's few downloads are not spent on
+	// them again. An empty handle says when everything on offer had been
+	// tried.
+	`CREATE TABLE subtitle_tries (
+		part_id  INTEGER NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+		handle   TEXT NOT NULL,
+		tried_at INTEGER NOT NULL,
+		PRIMARY KEY (part_id, handle)
+	)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {
