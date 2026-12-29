@@ -335,6 +335,13 @@ h2.disc { font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; c
 .signin-card label { display: block; font-size: .82rem; color: var(--muted); margin: .9rem 0 .25rem; }
 .signin-card input { width: 100%; border-radius: 8px; }
 .signin-card button { width: 100%; margin-top: 1rem; }
+.signin-card details { margin-top: 1.25rem; color: var(--muted); }
+.signin-card summary { cursor: pointer; font-size: .9rem; }
+.signin-code { font-size: 1.9rem; font-weight: 600; letter-spacing: .12em; text-align: center; margin: .75rem 0; }
+.signin-approve {
+  display: block; padding: .6rem 1rem; border-radius: 8px; text-align: center; text-decoration: none;
+  background: var(--accent); color: var(--accent-ink); font-weight: 650;
+}
 
 .toast {
   position: fixed; inset: auto 1rem 1rem auto; z-index: 20;

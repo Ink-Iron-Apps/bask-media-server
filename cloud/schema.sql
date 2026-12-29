@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS link_requests (
     user_code    TEXT NOT NULL UNIQUE,
     client_name  TEXT NOT NULL DEFAULT '',
     device_name  TEXT NOT NULL DEFAULT '',
+    -- Set when a server asked, to sign a browser in to its own site. Approving
+    -- one of these proves who somebody is to that server and nothing more.
+    server_id    TEXT NOT NULL DEFAULT '',
     account_id   TEXT REFERENCES accounts(id) ON DELETE CASCADE,
     approved_at  INTEGER NOT NULL DEFAULT 0,
     expires_at   INTEGER NOT NULL,

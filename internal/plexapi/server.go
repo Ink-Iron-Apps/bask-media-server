@@ -238,7 +238,7 @@ func (s *Server) authenticate(next http.HandlerFunc) http.HandlerFunc {
 			assertion = token
 		}
 		if assertion != "" && s.Cloud != nil {
-			cred, err := s.cloudCredential(r.Context(), assertion)
+			cred, err := s.CloudCredential(r.Context(), assertion)
 			if err != nil {
 				s.refuseCloud(w, err)
 				return

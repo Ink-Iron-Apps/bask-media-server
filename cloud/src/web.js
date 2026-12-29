@@ -12,7 +12,7 @@
 // ones that do.
 
 import { hash, random } from "./crypto.js";
-import { clientAddress, fail, foldEmail, limit, looksLikeEmail, now, tooMany } from "./http.js";
+import { clientAddress, fail, foldEmail, json, limit, looksLikeEmail, now, tooMany } from "./http.js";
 
 // The prefix is a promise the browser keeps: only this host can have set it.
 // Servers have names under the same domain, and none of them may choose who
@@ -488,6 +488,7 @@ function serversPage(account, servers, { claim = null, message = "", notice = ""
 
 export async function webRoute(request, env, url, path, method) {
   if (method === "GET" && path === "/styles.css") return styles();
+  if (method === "GET" && path === "/web/session") return whoIsHere(request, env);
 
   if (method === "GET" && path === "/") {
     const account = await sessionAccount(request, env);
@@ -541,6 +542,25 @@ export async function webRoute(request, env, url, path, method) {
   if (method === "GET" && path.startsWith("/web/")) return redirect("/");
 
   return null;
+}
+
+// The public site, which is the one other origin allowed to ask who is here.
+const SITE = "https://baskmedia.app";
+
+/**
+ * whoIsHere tells the public site whether this browser is signed in, so its
+ * account page can offer the account and not a sign-in form.
+ *
+ * Same site, so the cookie comes along; another origin, so the answer is only
+ * readable there because of the header naming it.
+ */
+async function whoIsHere(request, env) {
+  const account = await sessionAccount(request, env);
+  return json(account ? { signedIn: true, email: account.email } : { signedIn: false }, 200, {
+    "access-control-allow-origin": SITE,
+    "access-control-allow-credentials": "true",
+    vary: "origin",
+  });
 }
 
 async function webPost(request, env, url, path) {

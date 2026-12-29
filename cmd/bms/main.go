@@ -591,6 +591,9 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 				viewing.Transcoder = transcoder
 			}
 			viewing.Subtitles = converter
+			if accounts != nil {
+				viewing.Accounts, viewing.Resolve = accounts, api.CloudCredential
+			}
 			root.Handle("/web/", viewing.Handler())
 		}
 		root.Handle("/", api.Handler())

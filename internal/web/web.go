@@ -75,6 +75,14 @@ type Server struct {
 	// Playing is the register of who is watching what. Nil means this
 	// interface reports nothing; positions are written either way.
 	Playing *nowplaying.Registry
+
+	// Accounts and Resolve sign somebody in with their Bask account: one
+	// collects the proof of who they are, the other says which account here
+	// that is. Nil on either means only a token works.
+	Accounts Accounts
+	Resolve  func(ctx context.Context, assertion string) (*domain.Credential, error)
+
+	passes passes
 }
 
 type credKey struct{}
@@ -90,6 +98,12 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /web/api/session", s.signIn)
 	mux.HandleFunc("DELETE /web/api/session", s.signOut)
+
+	mux.HandleFunc("GET /web/api/sign-in", s.signInOptions)
+	mux.HandleFunc("POST /web/api/account/start", s.startAccountSignIn)
+	mux.HandleFunc("POST /web/api/account/finish", s.finishAccountSignIn)
+	mux.HandleFunc("POST /web/api/pass", s.issuePass)
+	mux.HandleFunc("GET /web/open/{pass}", s.openWithPass)
 
 	watcher := func(pattern string, h http.HandlerFunc) {
 		mux.Handle(pattern, s.authenticate(h))
@@ -219,15 +233,9 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The session remembers which token opened it, so it sees exactly what
-	// that token may see rather than the whole library.
-	secret, err := s.Store.CreateSession(r.Context(), cred.User.ID, cred.TokenID, s.sessionTTL())
-	if err != nil {
-		s.fail(w, "create session", err)
-		return
+	if s.openSession(w, r, cred) {
+		writeJSON(w, http.StatusOK, map[string]any{"username": cred.User.Username, "admin": cred.User.Admin})
 	}
-	httpsession.Set(w, r, secret, s.sessionTTL())
-	writeJSON(w, http.StatusOK, map[string]any{"username": cred.User.Username, "admin": cred.User.Admin})
 }
 
 func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {

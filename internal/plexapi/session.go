@@ -22,7 +22,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		s.refuseCloud(w, cloud.ErrNotLinked)
 		return
 	}
-	cred, err := s.cloudCredential(r.Context(), assertion)
+	cred, err := s.CloudCredential(r.Context(), assertion)
 	if err != nil {
 		s.refuseCloud(w, err)
 		return

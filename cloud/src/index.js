@@ -121,6 +121,8 @@ async function route(request, env, url) {
     if (method === "POST" && rest === "/invitations") return invite(request, env, serverID);
     if (method === "GET" && rest === "/members") return members(request, env, serverID);
     if (method === "POST" && rest === "/assertion") return assertion(request, env, serverID);
+    if (method === "POST" && rest === "/sign-in/start") return signInStart(request, env, serverID);
+    if (method === "POST" && rest === "/sign-in/poll") return signInPoll(request, env, serverID);
     if (rest === "/direct" || rest.startsWith("/direct/")) {
       if (!(await serverFor(request, env, serverID))) return fail(401, "that is not this server's secret");
       return directRoute(request, env, serverID, method, rest.slice("/direct".length));
@@ -367,23 +369,28 @@ async function linkStart(request, env) {
   if (error) return error;
   const client = String(body.client || "").trim().slice(0, 64);
   const device = String(body.device || "").trim().slice(0, 64);
+  return json(await openLink(env, { client, device }));
+}
 
+/** openLink records a request to be approved and says what to show for it. */
+async function openLink(env, { client, device, serverID = "" }) {
   const deviceCode = random(32);
   const code = userCode();
   await env.DB.prepare(
-    `INSERT INTO link_requests (device_hash, user_code, client_name, device_name, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO link_requests
+       (device_hash, user_code, client_name, device_name, server_id, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(await hash(deviceCode), code, client, device, now() + LINK_LIFETIME, now())
+    .bind(await hash(deviceCode), code, client, device, serverID, now() + LINK_LIFETIME, now())
     .run();
 
-  return json({
+  return {
     user_code: code,
     device_code: deviceCode,
     verification_uri: (env.PUBLIC_ORIGIN || "") + "/link",
     interval: POLL_INTERVAL,
     expires_in: LINK_LIFETIME,
-  });
+  };
 }
 
 /**
@@ -395,31 +402,8 @@ async function linkStart(request, env) {
 async function linkPoll(request, env) {
   const { value: body, error } = await readJSON(request);
   if (error) return error;
-  const deviceCode = String(body.device_code || "");
-  if (!deviceCode) return fail(400, "that request needs a device code");
-
-  const digest = await hash(deviceCode);
-  const row = await env.DB.prepare(
-    `SELECT device_hash, account_id, approved_at, expires_at, client_name, device_name
-       FROM link_requests WHERE device_hash = ?`,
-  )
-    .bind(digest)
-    .first();
-  if (!row) return fail(404, "that link request is not one this service knows");
-  if (row.expires_at < now()) {
-    await env.DB.prepare(`DELETE FROM link_requests WHERE device_hash = ?`).bind(digest).run();
-    return fail(410, "that code has expired; ask for another");
-  }
-  if (!row.approved_at) {
-    return json({ status: "pending", interval: POLL_INTERVAL }, 428, {
-      "retry-after": String(POLL_INTERVAL),
-    });
-  }
-
-  // Approved. The request is spent whether or not the token reaches the
-  // client, because a link request that can be redeemed twice is a code
-  // somebody can use after the television already has.
-  await env.DB.prepare(`DELETE FROM link_requests WHERE device_hash = ?`).bind(digest).run();
+  const { row, answer } = await collectLink(env, body.device_code, "");
+  if (answer) return answer;
 
   const label = [row.device_name, row.client_name].filter(Boolean).join(" · ") || "a device";
   const token = await issueClient(env, row.account_id, label);
@@ -427,6 +411,78 @@ async function linkPoll(request, env) {
     .bind(row.account_id)
     .first();
   return json({ status: "linked", token, account });
+}
+
+/**
+ * collectLink spends an approved request, or says why there is none to spend.
+ *
+ * serverID is the server that asked, and empty for a device. A request can
+ * only be collected the way it was made: otherwise a server could trade one
+ * for a token to somebody's whole account.
+ */
+async function collectLink(env, code, serverID) {
+  const deviceCode = String(code || "");
+  if (!deviceCode) return { answer: fail(400, "that request needs a device code") };
+
+  const digest = await hash(deviceCode);
+  const row = await env.DB.prepare(
+    `SELECT device_hash, account_id, approved_at, expires_at, client_name, device_name
+       FROM link_requests WHERE device_hash = ? AND server_id = ?`,
+  )
+    .bind(digest, serverID)
+    .first();
+  if (!row) return { answer: fail(404, "that link request is not one this service knows") };
+  if (row.expires_at < now()) {
+    await env.DB.prepare(`DELETE FROM link_requests WHERE device_hash = ?`).bind(digest).run();
+    return { answer: fail(410, "that code has expired; ask for another") };
+  }
+  if (!row.approved_at) {
+    return {
+      answer: json({ status: "pending", interval: POLL_INTERVAL }, 428, {
+        "retry-after": String(POLL_INTERVAL),
+      }),
+    };
+  }
+
+  // Approved. The request is spent whether or not the token reaches the
+  // client, because a link request that can be redeemed twice is a code
+  // somebody can use after the television already has.
+  const spent = await env.DB.prepare(`DELETE FROM link_requests WHERE device_hash = ?`)
+    .bind(digest)
+    .run();
+  if (!spent.meta.changes) {
+    return { answer: fail(404, "that link request is not one this service knows") };
+  }
+  return { row };
+}
+
+/**
+ * signInStart is a server asking for a code, so that somebody can sign in to
+ * its own website with their Bask account.
+ */
+async function signInStart(request, env, serverID) {
+  const server = await serverFor(request, env, serverID);
+  if (!server) return fail(401, "that is not this server's secret");
+  if (!(await limit(env, "server-sign-in:" + serverID))) return tooMany();
+  return json(await openLink(env, { client: "", device: `A browser on ${server.name}`, serverID }));
+}
+
+/**
+ * signInPoll answers with an assertion, which only that server accepts, and
+ * never with a token. A server somebody signs in to is not thereby able to act
+ * as them anywhere else.
+ */
+async function signInPoll(request, env, serverID) {
+  if (!(await serverFor(request, env, serverID))) return fail(401, "that is not this server's secret");
+  const { value: body, error } = await readJSON(request);
+  if (error) return error;
+  const { row, answer } = await collectLink(env, body.device_code, serverID);
+  if (answer) return answer;
+  const account = await env.DB.prepare(`SELECT id, email, name FROM accounts WHERE id = ?`)
+    .bind(row.account_id)
+    .first();
+  if (!account) return fail(404, "no such account");
+  return assertionFor(env, account, serverID);
 }
 
 /** linkApprove is the phone, signed in, saying yes to what is on the screen. */
@@ -860,7 +916,11 @@ async function removeMember(request, env, serverID, accountID) {
 async function assertion(request, env, serverID) {
   const account = await accountFor(request, env);
   if (!account) return fail(401, "sign in first");
+  return assertionFor(env, account, serverID);
+}
 
+/** assertionFor signs who this account is, for one server it belongs to. */
+async function assertionFor(env, account, serverID) {
   const [current] = signingKeys(env);
   if (!current) return fail(503, "this service has no signing key configured");
   const [kid, secret] = current;

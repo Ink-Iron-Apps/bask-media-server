@@ -94,7 +94,78 @@ function showSignIn() {
   if (window.baskManage) window.baskManage.leave();
   document.getElementById('app').hidden = true;
   document.getElementById('signin').hidden = false;
-  document.getElementById('token').focus();
+  accountAttempt++;
+  document.getElementById('account-start').hidden = false;
+  document.getElementById('account-waiting').hidden = true;
+  offerAccount();
+}
+
+// offerAccount shows the Bask account button where the server is linked, and
+// opens the token form where a token is the only way in.
+async function offerAccount() {
+  let linked = false;
+  try { linked = (await api('GET', '/sign-in')).account; } catch (err) { /* a token still works */ }
+  document.getElementById('signin-account').hidden = !linked;
+  document.getElementById('signin-token').open = !linked;
+  document.getElementById(linked ? 'account-start' : 'token').focus();
+}
+
+function signInError(message) {
+  const box = document.getElementById('signin-error');
+  box.textContent = message || '';
+  box.hidden = !message;
+}
+
+// Raised to abandon whichever attempt is waiting.
+let accountAttempt = 0;
+
+async function signInWithAccount() {
+  const attempt = ++accountAttempt;
+  const start = document.getElementById('account-start');
+  const waiting = document.getElementById('account-waiting');
+  signInError('');
+  start.disabled = true;
+  try {
+    const asked = await api('POST', '/account/start');
+    document.getElementById('account-code').textContent = asked.code;
+    document.getElementById('account-page').href = asked.page;
+    start.hidden = true;
+    waiting.hidden = false;
+    document.getElementById('account-page').focus();
+    const until = Date.now() + asked.expiresIn * 1000;
+    while (attempt === accountAttempt && Date.now() < until) {
+      await untilNextLook(asked.interval * 1000);
+      if (attempt !== accountAttempt) return;
+      const answer = await api('POST', '/account/finish', { ticket: asked.ticket });
+      if (answer.waiting) continue;
+      showApp(answer);
+      render();
+      return;
+    }
+    if (attempt === accountAttempt) throw new Error('That code has expired. Ask for another.');
+  } catch (err) {
+    if (attempt !== accountAttempt) return;
+    start.hidden = false;
+    waiting.hidden = true;
+    signInError(err.message);
+  } finally {
+    start.disabled = false;
+  }
+}
+
+// untilNextLook waits, or stops waiting once somebody comes back to this tab,
+// which is the moment they have just approved the code.
+function untilNextLook(ms) {
+  return new Promise((done) => {
+    const back = () => { if (!document.hidden) finish(); };
+    const timer = setTimeout(finish, ms);
+    function finish() {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', back);
+      done();
+    }
+    document.addEventListener('visibilitychange', back);
+  });
 }
 
 function showApp(me) {
@@ -221,8 +292,7 @@ function drawLock(me) {
 
 document.getElementById('signin-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const box = document.getElementById('signin-error');
-  box.hidden = true;
+  signInError('');
   const input = document.getElementById('token');
   try {
     const me = await api('POST', '/session', { token: input.value });
@@ -230,10 +300,11 @@ document.getElementById('signin-form').addEventListener('submit', async (event) 
     showApp(me);
     render();
   } catch (err) {
-    box.textContent = err.message;
-    box.hidden = false;
+    signInError(err.message);
   }
 });
+
+document.getElementById('account-start').addEventListener('click', signInWithAccount);
 
 document.getElementById('signout').addEventListener('click', async () => {
   try { await api('DELETE', '/session'); } catch (err) { /* either way, the page is done */ }

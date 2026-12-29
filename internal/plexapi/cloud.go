@@ -21,11 +21,6 @@ import (
 // and a token this server issued is a single opaque string with no dots in it.
 const AssertionHeader = "X-Bask-Assertion"
 
-// errAwaitingApproval is a verified identity with no permission yet. Separate
-// from every other refusal because it is the one the viewer can do nothing
-// about and the administrator can fix in a click.
-var errAwaitingApproval = errors.New("this account is waiting for the server's administrator")
-
 // looksLikeAnAssertion reports whether presented is shaped like a compact JWS.
 //
 // Shape only, and deliberately: this decides which credential path to take,
@@ -47,7 +42,7 @@ func looksLikeAnAssertion(presented string) bool {
 	return true
 }
 
-// cloudCredential verifies an assertion and resolves the local account it maps
+// CloudCredential verifies an assertion and resolves the local account it maps
 // to.
 //
 // The mapping is this machine's, not the service's: `sub` names a person, and
@@ -55,7 +50,7 @@ func looksLikeAnAssertion(presented string) bool {
 // subject nobody has seen before gets an account created for it, inactive, so
 // the administrator has something to grant libraries to; it authenticates as
 // nothing until they do.
-func (s *Server) cloudCredential(ctx context.Context, assertion string) (*domain.Credential, error) {
+func (s *Server) CloudCredential(ctx context.Context, assertion string) (*domain.Credential, error) {
 	if s.Cloud == nil {
 		return nil, cloud.ErrNotLinked
 	}
@@ -79,7 +74,7 @@ func (s *Server) cloudCredential(ctx context.Context, assertion string) (*domain
 		}
 		s.logger().Info("a cloud account presented itself for the first time and is awaiting approval",
 			"account", created.Username, "subject", claims.Subject)
-		return nil, errAwaitingApproval
+		return nil, cloud.ErrAwaitingApproval
 	case err != nil:
 		return nil, err
 	}
@@ -91,7 +86,7 @@ func (s *Server) cloudCredential(ctx context.Context, assertion string) (*domain
 			return nil, err
 		}
 		if !admitted {
-			return nil, errAwaitingApproval
+			return nil, cloud.ErrAwaitingApproval
 		}
 	}
 	return s.Store.CredentialForUser(ctx, user.ID)
@@ -105,7 +100,7 @@ func (s *Server) cloudCredential(ctx context.Context, assertion string) (*domain
 // would not help and a client that was told 401 would loop trying.
 func (s *Server) refuseCloud(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, errAwaitingApproval):
+	case errors.Is(err, cloud.ErrAwaitingApproval):
 		http.Error(w, "this account is waiting for the server's administrator to allow it", http.StatusForbidden)
 	case errors.Is(err, cloudauth.ErrNotVerified), errors.Is(err, cloud.ErrNotLinked), errors.Is(err, store.ErrNotFound):
 		w.Header().Set("X-Plex-Protocol", "1.0")

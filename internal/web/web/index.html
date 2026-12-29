@@ -10,14 +10,28 @@
 <body>
 
 <main id="signin" class="signin" hidden>
-  <form id="signin-form" class="card signin-card">
+  <div class="card signin-card">
     <h1 id="signin-name">Bask</h1>
-    <p class="muted">Sign in with your token. Whoever runs this server issues one per device.</p>
-    <label for="token">Token</label>
-    <input id="token" name="token" type="password" autocomplete="current-password" spellcheck="false" required>
-    <p id="signin-error" class="error" hidden></p>
-    <button type="submit" class="primary">Sign in</button>
-  </form>
+    <div id="signin-account" hidden>
+      <p class="muted">Sign in with the Bask account this server is shared with.</p>
+      <button id="account-start" type="button" class="primary">Sign in with your Bask account</button>
+      <div id="account-waiting" hidden>
+        <p>Approve this code, then come back here.</p>
+        <p id="account-code" class="signin-code"></p>
+        <a id="account-page" class="signin-approve" target="_blank" rel="noopener">Approve it</a>
+        <p class="muted" role="status">Waiting for you to approve it…</p>
+      </div>
+    </div>
+    <p id="signin-error" class="error" role="alert" hidden></p>
+    <details id="signin-token">
+      <summary>Use a server token instead</summary>
+      <form id="signin-form">
+        <label for="token">Token</label>
+        <input id="token" name="token" type="password" autocomplete="current-password" spellcheck="false" required>
+        <button type="submit">Sign in with a token</button>
+      </form>
+    </details>
+  </div>
 </main>
 
 <div id="app" class="app" hidden>

@@ -461,7 +461,7 @@ func (s *Service) callWith(ctx context.Context, client *http.Client, method, end
 		return fmt.Errorf("read the account service's answer: %w", err)
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return fmt.Errorf("the account service refused: %s", refusal(response.StatusCode, payload))
+		return &refusedError{status: response.StatusCode, said: refusal(response.StatusCode, payload)}
 	}
 	if out == nil {
 		return nil

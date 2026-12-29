@@ -86,6 +86,60 @@ beforeEach(async () => {
   );
 });
 
+describe("signing in to a server's own website", () => {
+  async function asked() {
+    const rae = await account("rae@example.com");
+    const house = await server(rae.token);
+    const started = await call("POST", `/servers/${house.id}/sign-in/start`, { token: house.secret });
+    expect(started.status).toBe(200);
+    const poll = (over = {}) =>
+      call("POST", `/servers/${house.id}/sign-in/poll`, {
+        token: house.secret,
+        body: { device_code: started.body.device_code },
+        ...over,
+      });
+    const approve = (token) =>
+      call("POST", "/link/approve", { token, body: { user_code: started.body.user_code } });
+    return { rae, house, started: started.body, poll, approve };
+  }
+
+  it("proves who somebody is to that server, once, and gives it no token", async () => {
+    const { rae, started, poll, approve } = await asked();
+    expect((await poll()).status).toBe(428);
+    expect((await approve(rae.token)).status).toBe(200);
+
+    // Neither a device's poll nor another server can collect it.
+    const asDevice = await call("POST", "/link/poll", { body: { device_code: started.device_code } });
+    expect(asDevice.status).toBe(404);
+    const other = await server(rae.token, "Another");
+    const elsewhere = await call("POST", `/servers/${other.id}/sign-in/poll`, {
+      token: other.secret,
+      body: { device_code: started.device_code },
+    });
+    expect(elsewhere.status).toBe(404);
+    expect((await poll({ token: "wrong" })).status).toBe(401);
+
+    const got = await poll();
+    expect(got.status).toBe(200);
+    expect(got.body.assertion.split(".")).toHaveLength(3);
+    expect(got.body.token).toBeUndefined();
+    expect((await poll()).status).toBe(404);
+  });
+
+  it("says nothing about somebody the server was not shared with", async () => {
+    const { poll, approve } = await asked();
+    const mal = await account("mal@example.com");
+    expect((await approve(mal.token)).status).toBe(200);
+    expect((await poll()).status).toBe(404);
+  });
+
+  it("only starts for the server itself", async () => {
+    const { rae, house } = await asked();
+    const tried = await call("POST", `/servers/${house.id}/sign-in/start`, { token: rae.token });
+    expect(tried.status).toBe(401);
+  });
+});
+
 describe("a server saying who it is", () => {
   it("is told its own name, and nobody else is", async () => {
     const rae = await account("whois@example.com");
@@ -635,6 +689,7 @@ describe("the pages", () => {
       cookie: response.headers.get("set-cookie"),
       type: response.headers.get("content-type"),
       csp: response.headers.get("content-security-policy"),
+      allowed: response.headers.get("access-control-allow-origin"),
       text: await response.text(),
     };
   }
@@ -750,6 +805,15 @@ describe("the pages", () => {
       expect(again.status).toBe(410);
       expect(again.cookie).toBeNull();
     }
+  });
+
+  it("tells the public site whether this browser is signed in", async () => {
+    const cookie = await signedIn("rae@example.com");
+    const here = await visit("GET", "/web/session", { cookie, site: "same-site" });
+    expect(JSON.parse(here.text)).toEqual({ signedIn: true, email: "rae@example.com" });
+    expect(here.allowed).toBe("https://baskmedia.app");
+    const nobody = await visit("GET", "/web/session", { site: "same-site" });
+    expect(JSON.parse(nobody.text)).toEqual({ signedIn: false });
   });
 
   it("refuses a reset link that has run out", async () => {
