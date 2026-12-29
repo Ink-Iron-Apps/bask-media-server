@@ -242,6 +242,7 @@ async function render() {
     if (hash.startsWith('#/search/')) return await searchView(decodeURIComponent(hash.slice(9)));
     if (hash.startsWith('#/playlist/')) return await playlistView(Number(hash.slice(11)));
     if (hash.startsWith('#/collection/')) return await collectionView(Number(hash.slice(13)));
+    if (hash === '#/timelines') return await timelinesView();
     if (hash === '#/favourites') return await favouritesView();
     if (hash === '#/watchlist') return await watchlistView();
     return await homeView();
@@ -270,12 +271,14 @@ async function homeView() {
 
   // Asked for together rather than one after another: three small queries
   // that do not depend on each other should not be three round trips.
-  const [starred, lists, groups, wanted] = await Promise.all([
+  const [starred, lists, groups, wanted, orders] = await Promise.all([
     api('GET', '/favourites?size=12').catch(() => ({ items: [] })),
     api('GET', '/playlists').catch(() => ({ playlists: [] })),
     api('GET', '/collections').catch(() => ({ collections: [] })),
     api('GET', '/watchlist?size=12').catch(() => ({ items: [] })),
+    api('GET', '/timelines').catch(() => ({ timelines: [] })),
   ]);
+  const timelines = orders.timelines || [];
   const favourites = starred.items || [];
   const playlists = lists.playlists || [];
   const collections = groups.collections || [];
@@ -297,7 +300,9 @@ async function homeView() {
       el('a', { class: 'more', href: '#/favourites', text: 'All' })) : null,
     favourites.length ? grid(favourites) : null,
 
-    playlists.length ? el('h2', { text: 'Playlists' }) : null,
+    playlists.length || timelines.length ? el('h2', {},
+      'Playlists',
+      timelines.length ? el('a', { class: 'more', href: '#/timelines', text: 'Timelines' }) : null) : null,
     playlists.length ? el('div', { class: 'row' }, playlists.map((list) =>
       el('a', {
         class: 'button',
@@ -325,6 +330,33 @@ async function watchlistView() {
       : el('p', { class: 'empty', text: 'Nothing on it yet. The button is on a film or an episode page.' }));
 }
 
+// timelinesView offers each universe in order. Taking one makes a playlist,
+// which is then on every device this account uses.
+async function timelinesView() {
+  const all = (await api('GET', '/timelines')).timelines || [];
+  fill(main(),
+    el('h1', { text: 'Timelines' }),
+    el('p', { class: 'summary', text: 'Films and episodes of one universe in a single order. Adding one makes a playlist of your own, which picks up new episodes by itself until you change it.' }),
+    all.length ? el('div', { class: 'episodes' }, all.map((one) => el('div', { class: 'episode-row' },
+      el('span', { class: 'episode' },
+        el('span', { class: 'title', text: one.title }),
+        el('span', { class: 'sub', text: (one.story ? 'Story order · ' : 'Release order · ') + one.held + (one.held === 1 ? ' item' : ' items') })),
+      one.playlist
+        ? el('a', { class: 'button', href: '#/playlist/' + one.playlist, text: 'Open' })
+        : el('button', {
+          text: 'Add',
+          on: {
+            click: async () => {
+              try {
+                const made = await api('POST', '/timelines/' + one.id);
+                location.hash = '#/playlist/' + made.id;
+              } catch (err) { failed(err); }
+            },
+          },
+        }))))
+      : el('p', { class: 'empty', text: 'None yet. They come from universes with a series in them, or from a list whoever runs this server adds.' }));
+}
+
 async function favouritesView() {
   const page = await api('GET', '/favourites?size=200');
   const items = page.items || [];
@@ -349,6 +381,12 @@ async function collectionView(id) {
 async function playlistView(id) {
   const page = await api('GET', '/playlists/' + id + '?size=500');
   const lines = page.lines || [];
+  // The rest of a long one: a whole universe can be a thousand episodes.
+  while (lines.length < page.total) {
+    const more = (await api('GET', '/playlists/' + id + '?size=500&start=' + lines.length)).lines || [];
+    if (!more.length) break;
+    lines.push(...more);
+  }
 
   const rows = lines.map((line, index) => el('div', { class: 'episode-row' },
     el('button', {

@@ -122,6 +122,9 @@ func (s *Server) Handler() http.Handler {
 	watcher("POST /web/api/playlists/{id}/items/{entry}/move", s.movePlaylistEntry)
 	watcher("DELETE /web/api/playlists/{id}", s.deletePlaylist)
 
+	watcher("GET /web/api/timelines", s.timelines)
+	watcher("POST /web/api/timelines/{id}", s.takeTimeline)
+
 	watcher("GET /web/api/collections", s.collections)
 	watcher("GET /web/api/collections/{id}", s.collection)
 

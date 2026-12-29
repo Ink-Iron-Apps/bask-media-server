@@ -157,6 +157,9 @@ func (s *Server) Handler() http.Handler {
 
 	authed("GET /admin/api/subtitles", s.listTimings)
 	authed("PATCH /admin/api/subtitles/{id}", s.refuseTiming)
+	authed("GET /admin/api/timelines", s.listTimelines)
+	authed("POST /admin/api/timelines", s.addTimeline)
+	authed("DELETE /admin/api/timelines/{id}", s.deleteTimeline)
 	authed("PUT /admin/api/subtitles/account", s.setSubtitleAccount)
 	authed("DELETE /admin/api/subtitles/account", s.forgetSubtitleAccount)
 

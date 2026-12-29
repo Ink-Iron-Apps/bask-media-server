@@ -273,6 +273,9 @@ func (d *DB) AddToPlaylist(ctx context.Context, userID, id int64, itemIDs []int6
 	if err := touchPlaylist(ctx, tx, id); err != nil {
 		return 0, err
 	}
+	if err := keepPlaylist(ctx, tx, id); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("add to playlist: %w", err)
 	}
@@ -303,6 +306,9 @@ func (d *DB) RemoveFromPlaylist(ctx context.Context, userID, id int64, entryIDs 
 	removed, _ := res.RowsAffected()
 	if removed > 0 {
 		if err := touchPlaylist(ctx, d.sql, id); err != nil {
+			return int(removed), err
+		}
+		if err := keepPlaylist(ctx, d.sql, id); err != nil {
 			return int(removed), err
 		}
 	}
@@ -379,6 +385,9 @@ func (d *DB) MovePlaylistEntry(ctx context.Context, userID, id, entryID int64, t
 		}
 	}
 	if err := touchPlaylist(ctx, tx, id); err != nil {
+		return err
+	}
+	if err := keepPlaylist(ctx, tx, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

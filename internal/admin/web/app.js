@@ -1285,7 +1285,9 @@ views.jobs = async function (main) {
 // they belong to an account, and an administrator reaching into somebody's
 // playlists is the wrong shape even on a server they own.
 views.collections = async function (main) {
-  const all = (await api('GET', '/collections')) || [];
+  const [all, timelines, settings] = await Promise.all([
+    api('GET', '/collections').then((found) => found || []), api('GET', '/timelines'), api('GET', '/settings'),
+  ]);
   const title = el('input', { id: 'new-collection', placeholder: 'The Three Colours Trilogy' });
 
   const rows = all.map((c) => el('tr', {},
@@ -1332,8 +1334,72 @@ views.collections = async function (main) {
           },
         },
       }))),
-    suggestionsCard());
+    suggestionsCard(),
+    timelinesCard(timelines || [], settings.traktKeyStored));
 };
+
+// timelinesCard is what the household is offered as playlists, and where a
+// story order is added.
+function timelinesCard(all, keyStored) {
+  const link = el('input', { id: 'timeline-link', placeholder: 'https://trakt.tv/users/somebody/lists/a-list', spellcheck: 'false' });
+  const key = el('input', {
+    id: 'trakt-key', type: 'password', placeholder: keyStored ? 'stored' : 'not set', spellcheck: 'false',
+  });
+  const rows = all.map((one) => el('tr', {},
+    el('td', {}, el('strong', { text: one.title }),
+      one.missing.length ? el('details', {},
+        el('summary', { class: 'muted', text: count(one.missing.length, 'entry', 'entries') + ' on the list not here' }),
+        el('div', { class: 'muted', text: one.missing.join(', ') })) : null),
+    el('td', { class: 'muted', text: one.story ? 'story order' : 'release order' }),
+    el('td', { class: 'muted', text: count(one.held, 'item') }),
+    el('td', { class: 'right' }, one.story ? el('button', {
+      class: 'danger',
+      text: 'Remove',
+      on: {
+        click: async () => {
+          if (!confirm('Remove "' + one.title + '"?\n\nPlaylists people made from it stay, and stop picking up new episodes.')) return;
+          try {
+            await api('DELETE', '/timelines/' + one.id);
+            toast('Removed.');
+            render();
+          } catch (err) { failed(err); }
+        },
+      },
+    }) : null)));
+  return el('div', { class: 'card' },
+    el('h2', { text: 'Timelines' }),
+    el('p', { class: 'muted', text: 'Films and episodes of one universe in a single order. Everybody is offered them on their own home page, and adding one makes a playlist of theirs. Release orders are made when series are gathered, for every universe with a series in it.' }),
+    all.length ? el('table', {}, el('tbody', {}, rows)) : el('p', { class: 'muted', text: 'None yet. Gather series to make them.' }),
+    el('h3', { text: 'Add a story order' }),
+    el('p', { class: 'muted', text: 'Story order is a matter of opinion, so it comes from a list somebody arranged on Trakt. Reading one takes a client ID, which is free: make an app in the developer panel at trakt.tv. Only the list is asked for, and nothing about this library is sent.' }),
+    el('label', { for: 'trakt-key', text: 'Trakt client ID' }), key,
+    el('div', { class: 'row' }, el('button', {
+      text: 'Save client ID',
+      on: {
+        click: async () => {
+          try {
+            await api('PATCH', '/settings', { traktKey: key.value });
+            toast(key.value.trim() ? 'Saved.' : 'Forgotten.');
+            render();
+          } catch (err) { failed(err); }
+        },
+      },
+    })),
+    el('label', { for: 'timeline-link', text: 'Link to the list' }), link,
+    el('div', { class: 'row' }, el('button', {
+      class: 'primary',
+      text: 'Add',
+      on: {
+        click: async () => {
+          try {
+            await api('POST', '/timelines', { link: link.value });
+            toast('Added.');
+            render();
+          } catch (err) { failed(err); }
+        },
+      },
+    })));
+}
 
 // suggestionsCard offers shelves that fill themselves. Asked for on a press
 // because it reads every cast in the library.

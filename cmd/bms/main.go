@@ -36,6 +36,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/history"
 	"github.com/inknironapps/bask-media-server/internal/jellyfin"
 	"github.com/inknironapps/bask-media-server/internal/jobs"
+	"github.com/inknironapps/bask-media-server/internal/metadata/trakt"
 	"github.com/inknironapps/bask-media-server/internal/metadata/wikidata"
 	"github.com/inknironapps/bask-media-server/internal/nowplaying"
 	"github.com/inknironapps/bask-media-server/internal/opensubtitles"
@@ -341,12 +342,15 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 	defer notifier.Close()
 
 	runner := &jobs.Runner{
-		DB:          db,
-		Log:         log,
-		Prober:      prober,
-		Printer:     printer,
-		Provider:    jobs.TMDBProvider(db, cfg.tmdbKey, 4),
-		Groups:      &wikidata.Client{},
+		DB:       db,
+		Log:      log,
+		Prober:   prober,
+		Printer:  printer,
+		Provider: jobs.TMDBProvider(db, cfg.tmdbKey, 4),
+		Groups:   &wikidata.Client{},
+		Stories: &trakt.Client{Key: func(ctx context.Context) (string, error) {
+			return db.ServerValue(ctx, store.KeyTrakt)
+		}},
 		Sources:     jobs.ArtworkSources(db, cfg.tmdbKey, 4, log),
 		Specials:    jobs.SpecialsPlacement(db, log),
 		Artwork:     images,

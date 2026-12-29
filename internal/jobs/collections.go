@@ -136,6 +136,10 @@ func (r *Runner) collections(ctx context.Context, rep report) error {
 			}
 		}
 	}
+	rep("putting universes in order", len(wanted), len(wanted))
+	if err := r.timelines(ctx, wanted, titles); err != nil {
+		return err
+	}
 	rep(fmt.Sprintf("%d made, %d removed", made, removed), len(wanted), len(wanted))
 	return nil
 }

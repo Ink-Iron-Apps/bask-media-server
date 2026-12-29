@@ -939,6 +939,28 @@ var migrations = []string{
 		tried_at INTEGER NOT NULL,
 		PRIMARY KEY (part_id, handle)
 	)`,
+
+	// Migration: the films and episodes of a universe in one order, and which
+	// playlists are still a copy of one. See timelines.go. The playlist
+	// outlives the timeline, and place holds every copy of one episode.
+	`CREATE TABLE timelines (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		source     TEXT NOT NULL UNIQUE,
+		title      TEXT NOT NULL,
+		story      INTEGER NOT NULL DEFAULT 0,
+		missing    TEXT NOT NULL DEFAULT '[]',
+		updated_at INTEGER NOT NULL
+	)`,
+	`CREATE TABLE timeline_items (
+		timeline_id INTEGER NOT NULL REFERENCES timelines(id) ON DELETE CASCADE,
+		place       INTEGER NOT NULL,
+		rank        INTEGER NOT NULL,
+		item_id     INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+		PRIMARY KEY (timeline_id, place, rank)
+	)`,
+	`CREATE INDEX timeline_items_item ON timeline_items(item_id)`,
+	`ALTER TABLE playlists ADD COLUMN timeline_id INTEGER REFERENCES timelines(id) ON DELETE SET NULL`,
+	`CREATE INDEX playlists_timeline ON playlists(timeline_id)`,
 }
 
 func (d *DB) migrate(ctx context.Context) error {

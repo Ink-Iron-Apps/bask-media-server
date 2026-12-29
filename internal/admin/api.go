@@ -861,6 +861,11 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, "read settings", err)
 		return
 	}
+	traktKey, err := s.DB.ServerValue(r.Context(), store.KeyTrakt)
+	if err != nil {
+		s.fail(w, "read settings", err)
+		return
+	}
 	tvdbKey, err := s.DB.ServerValue(r.Context(), store.KeyTVDB)
 	if err != nil {
 		s.fail(w, "read settings", err)
@@ -913,6 +918,8 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		"subtitleKeyStored": subtitleKey != "",
 		// The account there, by name; its password is never sent.
 		"subtitleUser": subtitleUser,
+		// Trakt, which is only asked for the lists somebody links to.
+		"traktKeyStored": traktKey != "",
 		// TheTVDB, which is artwork only: BMS matches a library against one
 		// service, and a second set of ids and titles would need a rule for
 		// which wins. A key here adds a shelf of pictures, nothing else.
@@ -943,6 +950,7 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request) {
 		SharedMetadata *bool `json:"sharedMetadata"`
 
 		SubtitleKey *string `json:"subtitleKey"`
+		TraktKey    *string `json:"traktKey"`
 		TVDBKey     *string `json:"tvdbKey"`
 		TVDBPIN     *string `json:"tvdbPin"`
 
@@ -995,6 +1003,12 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request) {
 		// key with nothing using it is a worse thing to leave behind than
 		// none.
 		if err := s.DB.SetServerValue(r.Context(), store.KeyTVDB, strings.TrimSpace(*body.TVDBKey)); err != nil {
+			s.fail(w, "set key", err)
+			return
+		}
+	}
+	if body.TraktKey != nil {
+		if err := s.DB.SetServerValue(r.Context(), store.KeyTrakt, strings.TrimSpace(*body.TraktKey)); err != nil {
 			s.fail(w, "set key", err)
 			return
 		}

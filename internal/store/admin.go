@@ -56,6 +56,10 @@ const (
 	KeySubtitleUser     = "opensubtitles_user"
 	KeySubtitlePassword = "opensubtitles_password"
 
+	// KeyTrakt is an application's client ID at Trakt, which is what reading
+	// a public list takes. Empty means story timelines cannot be added.
+	KeyTrakt = "trakt_client_id"
+
 	// KeyEnrichEvery and KeyMarkersEvery are how often the server-wide
 	// passes run without being asked, in minutes, and empty or zero means
 	// never.

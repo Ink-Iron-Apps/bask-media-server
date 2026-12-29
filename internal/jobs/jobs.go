@@ -206,6 +206,10 @@ type Runner struct {
 	// means a collections job refuses.
 	Groups Grouper
 
+	// Stories reads a list somebody arranged, for a timeline in the order of
+	// the story. Nil means none can be added.
+	Stories Lister
+
 	// Workers is how many files marker detection fingerprints at once. Zero
 	// leaves the detector's own default, which is half the CPUs.
 	Workers int
