@@ -44,6 +44,10 @@ const INVITATION_LIFETIME = 7 * 24 * 60 * 60;
 // revoked membership stops working within this, which is the number that
 // decides how wrong a revocation can be.
 const ASSERTION_LIFETIME = 5 * 60;
+const RESET_LIFETIME = 60 * 60;
+// How many reset links one account can be sent within that hour, so nobody can
+// fill somebody else's inbox.
+const RESETS_AT_ONCE = 3;
 // What a polling client is told to wait between attempts.
 const POLL_INTERVAL = 5;
 
@@ -58,16 +62,17 @@ useOperations({
   approveCode,
   invitationFor,
   redeemInvitation,
+  sendReset,
   resetFor,
   resetPassword,
   issueBrowser: (env, accountID) => issueClient(env, accountID, "browser"),
 });
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
-      return await route(request, env, url);
+      return await route(request, env, url, ctx);
     } catch (err) {
       // Never the error itself: a stack trace in an answer tells a stranger
       // about the inside of this service, and the one person who can act on
@@ -78,7 +83,7 @@ export default {
   },
 };
 
-async function route(request, env, url) {
+async function route(request, env, url, ctx) {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   // HEAD is a GET whose body the runtime drops, so routing it as GET is what
   // makes a link checker and a monitor see the same answer a browser does
@@ -136,7 +141,7 @@ async function route(request, env, url) {
 
   // The pages a person uses, tried last so that nothing here can shadow an
   // API route. webRoute answers null for a path it does not serve.
-  const web = await webRoute(request, env, url, path, method);
+  const web = await webRoute(request, env, url, path, method, ctx);
   if (web) return web;
 
   return fail(404, "no such endpoint");
@@ -268,6 +273,46 @@ async function authenticate(env, email, password) {
   const derived = await derive(password, salt);
   if (!account || !sameSecret(derived, account.password_hash)) return null;
   return { id: account.id, email: account.email, name: account.name };
+}
+
+/**
+ * sendReset emails a reset link to an address that has an account.
+ *
+ * It answers nothing either way, and whoever calls it must not wait for it: how
+ * long it takes would say whether the address is known here.
+ */
+async function sendReset(env, email) {
+  const time = now();
+  const token = random(32);
+  await env.DB.prepare(`DELETE FROM password_resets WHERE expires_at <= ?`).bind(time).run();
+  // One statement, so several requests at once cannot all count too few.
+  const account = await env.DB.prepare(
+    `INSERT INTO password_resets (token_hash, account_id, expires_at, created_at)
+     SELECT ?, a.id, ?, ? FROM accounts a
+      WHERE a.email_folded = ?
+        AND (SELECT COUNT(*) FROM password_resets r WHERE r.account_id = a.id) < ?
+     RETURNING (SELECT email FROM accounts WHERE id = account_id) AS email`,
+  )
+    .bind(await hash(token), time + RESET_LIFETIME, time, foldEmail(email), RESETS_AT_ONCE)
+    .first();
+  if (!account) return;
+
+  const link = `${env.PUBLIC_ORIGIN}/reset/${token}`;
+  await env.EMAIL.send({
+    from: { email: env.MAIL_FROM, name: "Bask" },
+    to: account.email,
+    subject: "Choose a new Bask password",
+    text:
+      "Somebody asked to reset the password on your Bask account. To choose a new one, open this " +
+      `link within an hour:\n\n${link}\n\n` +
+      "It works once, and signs out every browser and device on the account. If this was not you, " +
+      "do nothing: your password has not changed.\n",
+    html:
+      "<p>Somebody asked to reset the password on your Bask account.</p>" +
+      `<p><a href="${link}">Choose a new password</a></p>` +
+      "<p>The link works once, for an hour, and signs out every browser and device on the account. " +
+      "If this was not you, do nothing: your password has not changed.</p>",
+  });
 }
 
 /** resetFor is the account a reset link belongs to, or null once it is spent. */

@@ -335,7 +335,35 @@ function signInPage({ message = "", email = "", next = "" } = {}) {
 
       <button type="submit">Sign in</button>
     </form>
+    <p class="aside"><a href="/forgot">Forgot your password?</a></p>
     <p class="aside">No account yet? <a href="/sign-up">Create one</a>.</p>`,
+  });
+}
+
+function forgotPage({ message = "", email = "" } = {}) {
+  return shell({
+    title: "Forgot your password?",
+    lead: "Give the address your account uses, and a link to choose a new password is sent to it.",
+    body: `
+    ${problem(message)}
+    <form class="card" method="post" action="/web/forgot">
+      <label for="email">Email address</label>
+      <input id="email" name="email" type="email" autocomplete="username" required value="${escape(email)}">
+      <button type="submit">Send the link</button>
+    </form>
+    <p class="aside"><a href="/">Sign in</a></p>`,
+  });
+}
+
+// The same words whether or not the address has an account, so this page cannot
+// be used to find out who does.
+function forgotSentPage(email) {
+  return shell({
+    title: "Check your email",
+    lead:
+      `If ${escape(email)} has a Bask account, a link is on its way. It works for an hour. ` +
+      "Look in the spam folder if it does not arrive in a few minutes.",
+    body: `<p class="aside"><a href="/">Sign in</a></p>`,
   });
 }
 
@@ -363,6 +391,7 @@ function spentResetPage() {
     title: "This link cannot be used",
     body: `
     ${problem("It has expired, or it has been used already.")}
+    <p class="aside"><a href="/forgot">Send another link</a></p>
     <p class="aside"><a href="/">Sign in</a></p>`,
   });
 }
@@ -486,7 +515,7 @@ function serversPage(account, servers, { claim = null, message = "", notice = ""
 
 /* ---------- handlers ---------- */
 
-export async function webRoute(request, env, url, path, method) {
+export async function webRoute(request, env, url, path, method, ctx) {
   if (method === "GET" && path === "/styles.css") return styles();
   if (method === "GET" && path === "/web/session") return whoIsHere(request, env);
 
@@ -495,6 +524,8 @@ export async function webRoute(request, env, url, path, method) {
     if (account) return redirect("/servers");
     return page(signInPage());
   }
+
+  if (method === "GET" && path === "/forgot") return page(forgotPage());
 
   if (method === "GET" && path === "/sign-up") {
     const account = await sessionAccount(request, env);
@@ -535,7 +566,7 @@ export async function webRoute(request, env, url, path, method) {
     return page(serversPage(account, await serversFor(env, account.id)));
   }
 
-  if (method === "POST" && path.startsWith("/web/")) return webPost(request, env, url, path);
+  if (method === "POST" && path.startsWith("/web/")) return webPost(request, env, url, path, ctx);
 
   // A GET of a form target, which is what a browser does when somebody goes
   // back to one. Send them somewhere that renders.
@@ -563,7 +594,7 @@ async function whoIsHere(request, env) {
   });
 }
 
-async function webPost(request, env, url, path) {
+async function webPost(request, env, url, path, ctx) {
   if (!sameOrigin(request, url)) return fail(403, "that form did not come from here");
 
   if (path === "/web/sign-out") {
@@ -578,6 +609,8 @@ async function webPost(request, env, url, path) {
       return signInSubmit(request, env, fields);
     case "/web/sign-up":
       return signUpSubmit(request, env, fields);
+    case "/web/forgot":
+      return forgotSubmit(request, env, fields, ctx);
     case "/web/reset":
       return resetSubmit(request, env, fields);
     case "/web/invite/accept":
@@ -646,6 +679,18 @@ async function signUpSubmit(request, env, fields) {
   return redirect("/servers", { "set-cookie": sessionCookie(token) });
 }
 
+async function forgotSubmit(request, env, fields, ctx) {
+  if (!(await limit(env, "forgot:" + clientAddress(request)))) return tooMany();
+  const email = String(fields.email || "").trim();
+  if (!looksLikeEmail(email)) {
+    return page(forgotPage({ message: "That does not look like an email address.", email }), 400);
+  }
+  ctx.waitUntil(
+    sendReset(env, email).catch((err) => console.error("reset email", err && err.code, err && err.message)),
+  );
+  return page(forgotSentPage(email));
+}
+
 async function resetSubmit(request, env, fields) {
   if (!(await limit(env, "reset:" + clientAddress(request)))) return tooMany();
 
@@ -696,12 +741,12 @@ async function linkSubmit(request, env, fields) {
    comparison is exactly the kind of thing that drifts. */
 
 let authenticate, createAccount, issueBrowser, mintClaimToken, serversFor, approveCode;
-let invitationFor, redeemInvitation, resetFor, resetPassword;
+let invitationFor, redeemInvitation, sendReset, resetFor, resetPassword;
 
 export function useOperations(operations) {
   ({ authenticate, createAccount, issueBrowser, mintClaimToken, serversFor, approveCode } =
     operations);
-  ({ invitationFor, redeemInvitation, resetFor, resetPassword } = operations);
+  ({ invitationFor, redeemInvitation, sendReset, resetFor, resetPassword } = operations);
 }
 
 /* ---------- styling ---------- */

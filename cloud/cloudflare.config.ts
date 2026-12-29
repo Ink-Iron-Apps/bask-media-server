@@ -30,6 +30,10 @@ export default defineConfig({
 			// Nothing happens until the secret DNS_TOKEN is set as well.
 			DIRECT_DOMAIN: bindings.text("direct.baskmedia.app"),
 			DNS_ZONE: bindings.text("a25edfaef7d44bad72ad5409d9637b7d"),
+			// Password reset links. Sending is set up on this subdomain alone, so
+			// its strict DMARC policy says nothing about mail from the domain.
+			EMAIL: bindings.sendEmail({ allowedSenderAddresses: ["account@mail.baskmedia.app"] }),
+			MAIL_FROM: bindings.text("account@mail.baskmedia.app"),
 			DB: bindings.d1({
 				name: "bask-cloud",
 				id: "d8558e03-0cf4-4f9a-80cb-b5541c998231",

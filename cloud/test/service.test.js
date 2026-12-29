@@ -18,12 +18,17 @@ const signingKey = await (async () => {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 })();
 
+// What would have been emailed.
+let outbox = [];
+
 function configured() {
   return {
     ...env,
     SIGNING_KEY: signingKey,
     SIGNING_KEY_ID: "k1",
     PUBLIC_ORIGIN: "https://account.example",
+    MAIL_FROM: "account@mail.example",
+    EMAIL: { send: async (message) => void outbox.push(message) },
   };
 }
 
@@ -814,6 +819,31 @@ describe("the pages", () => {
     expect(here.allowed).toBe("https://baskmedia.app");
     const nobody = await visit("GET", "/web/session", { site: "same-site" });
     expect(JSON.parse(nobody.text)).toEqual({ signedIn: false });
+  });
+
+  it("emails a link to choose a new password, and says the same to a stranger", async () => {
+    outbox = [];
+    await signedIn("Rae@example.com");
+    expect((await visit("GET", "/")).text).toContain('href="/forgot"');
+    const ask = (email) => visit("POST", "/web/forgot", { fields: { email } });
+
+    const known = await ask("rae@example.com");
+    const stranger = await ask("mal@example.com");
+    expect(known.status).toBe(200);
+    expect(stranger.status).toBe(200);
+    expect(stranger.text.replace("mal@", "rae@")).toBe(known.text);
+    expect(outbox.map((message) => message.to)).toEqual(["Rae@example.com"]);
+
+    const [, token] = outbox[0].text.match(/https:\/\/account\.example\/reset\/(\S+)/);
+    const fields = { token, password: "a-brand-new-password" };
+    expect((await visit("POST", "/web/reset", { fields })).location).toBe("/servers");
+  });
+
+  it("does not fill an inbox", async () => {
+    outbox = [];
+    await signedIn("rae@example.com");
+    for (let i = 0; i < 5; i++) await visit("POST", "/web/forgot", { fields: { email: "rae@example.com" } });
+    expect(outbox).toHaveLength(3);
   });
 
   it("refuses a reset link that has run out", async () => {
