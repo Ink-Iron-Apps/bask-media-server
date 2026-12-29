@@ -39,6 +39,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	answerJSON(w, map[string]any{
 		"token":             token,
 		"username":          cred.User.Username,
+		"admin":             cred.User.Admin,
 		"machineIdentifier": s.MachineID,
 		"name":              s.friendlyName(r.Context()),
 	})

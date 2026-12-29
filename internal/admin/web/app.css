@@ -3,7 +3,7 @@
    same markup works on a phone: this is the page somebody opens to find out
    why a scan has not finished, and that happens on whatever is to hand. */
 
-:root {
+:root, :host {
   --bg: #0f1116;
   --panel: #171a22;
   --panel-2: #1d212b;
@@ -26,7 +26,7 @@
    for [hidden] and showed them one above the other. */
 [hidden] { display: none !important; }
 
-html, body {
+html, body, :host {
   margin: 0;
   background: var(--bg);
   color: var(--text);
@@ -47,6 +47,15 @@ a { color: var(--accent); text-decoration: none; }
 /* Layout */
 
 .app { display: grid; grid-template-columns: var(--side) 1fr; min-height: 100vh; }
+
+/* Inside the player, which has its own bar with the name, the account and the
+   way out, so those are not said twice. */
+:host { display: block; }
+:host .app { min-height: calc(100vh - 3.5rem); }
+:host .side .brand, :host .side .side-foot { display: none; }
+@media (min-width: 761px) {
+  :host .side { position: sticky; top: 3.5rem; align-self: start; height: calc(100vh - 3.5rem); overflow: auto; }
+}
 
 .side {
   display: flex;
@@ -150,7 +159,7 @@ button.link:hover { color: var(--accent); }
 .check input { width: auto; margin: 0; }
 
 label { display: block; font-size: .82rem; color: var(--muted); margin: .6rem 0 .2rem; }
-input, select {
+input, select, textarea {
   font: inherit;
   width: 100%;
   background: var(--bg);
@@ -159,7 +168,7 @@ input, select {
   border-radius: 8px;
   padding: .45rem .6rem;
 }
-input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Badges and progress */
 

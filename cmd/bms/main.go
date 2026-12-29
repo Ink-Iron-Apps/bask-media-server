@@ -568,6 +568,9 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 				Cloud:       accounts,
 				Direct:      outside,
 			}
+			if cfg.webUI {
+				panel.Player = "/web/"
+			}
 			if transcoder != nil {
 				panel.Transcoding = transcoder.Sessions
 			}

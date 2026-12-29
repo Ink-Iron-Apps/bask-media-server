@@ -91,6 +91,7 @@ function runtime(ms) {
 
 function showSignIn() {
   closePlayer();
+  if (window.baskManage) window.baskManage.leave();
   document.getElementById('app').hidden = true;
   document.getElementById('signin').hidden = false;
   document.getElementById('token').focus();
@@ -100,9 +101,89 @@ function showApp(me) {
   document.getElementById('signin').hidden = true;
   document.getElementById('app').hidden = false;
   document.getElementById('who').textContent = me && me.username ? me.username : '';
-  // The way back to administration, for the account that has it.
-  document.getElementById('to-admin').hidden = !(me && me.admin);
+  offerManaging(me);
   drawLock(me);
+}
+
+/* ---------- managing the server ---------- */
+
+// Whether this account may manage the server from this address: true, false,
+// or a promise of one while the server is being asked.
+let mayManage = false;
+
+// offerManaging asks rather than trusting the account alone, because the
+// address a server gives the internet has no administration on it at all.
+function offerManaging(me) {
+  const link = document.getElementById('to-manage');
+  link.hidden = true;
+  mayManage = false;
+  if (!me || !me.admin) return;
+  mayManage = fetch('/admin/api/session', { credentials: 'same-origin' })
+    .then((res) => res.ok, () => false)
+    .then((yes) => { mayManage = yes; link.hidden = !yes; return yes; });
+}
+
+let manageReady = null;
+
+// openManage draws the administration pages, which are the server's own admin
+// interface loaded into this page the first time somebody asks for it.
+async function openManage() {
+  if (!(await mayManage)) {
+    showManage(false);
+    fill(main(), el('p', { class: 'error', text: 'This server cannot be managed from here. It takes an administrator, on an address inside your own network.' }));
+    return;
+  }
+  showManage(true);
+  // Somebody who came straight here still needs the way to the libraries.
+  if (!document.getElementById('libraries').children.length) {
+    api('GET', '/home').then(drawBar).catch(failed);
+  }
+  if (manageReady) {
+    await manageReady;
+    window.baskManage.render();
+    return;
+  }
+  manageReady = loadManage();
+  try {
+    await manageReady;
+  } catch (err) {
+    manageReady = null;
+    showManage(false);
+    throw err;
+  }
+}
+
+async function loadManage() {
+  const res = await fetch('/admin/?inside=1', { credentials: 'same-origin' });
+  if (!res.ok) throw new Error('could not open the server pages (' + res.status + ')');
+  const shell = new DOMParser().parseFromString(await res.text(), 'text/html');
+  const box = document.getElementById('manage');
+  const root = box.shadowRoot || box.attachShadow({ mode: 'open' });
+  const app = document.importNode(shell.getElementById('app'), true);
+  app.hidden = false;
+  for (const link of app.querySelectorAll('.side a[data-view]')) {
+    link.setAttribute('href', '#/manage/' + link.dataset.view);
+  }
+  root.replaceChildren(
+    el('link', { rel: 'stylesheet', href: '/admin/app.css' }),
+    app,
+    document.importNode(shell.getElementById('toast'), true));
+  window.baskManage = { root, signedOut: showSignIn, render() {}, leave() {} };
+  // A module, so its names and this file's do not meet.
+  await new Promise((done, broken) => {
+    document.head.append(el('script', {
+      type: 'module',
+      src: '/admin/app.js',
+      on: { load: done, error: () => broken(new Error('could not open the server pages')) },
+    }));
+  });
+}
+
+function showManage(on) {
+  document.getElementById('manage').hidden = !on;
+  main().hidden = on;
+  document.getElementById('to-manage').classList.toggle('on', on);
+  if (!on && window.baskManage) window.baskManage.leave();
 }
 
 // drawLock is the control that lifts a rating ceiling for an evening.
@@ -229,6 +310,8 @@ async function render() {
   const hash = location.hash || '#/';
   markLibrary(hash);
   try {
+    if (hash.startsWith('#/manage')) return await openManage();
+    showManage(false);
     if (hash.startsWith('#/library/')) {
       // A library, optionally narrowed to one genre: #/library/3/genre/Comedy.
       const rest = hash.slice(10);
@@ -258,14 +341,19 @@ function markLibrary(hash) {
   }
 }
 
-async function homeView() {
-  const home = await api('GET', '/home');
+// drawBar puts the server's name and libraries along the top.
+function drawBar(home) {
   document.getElementById('brand-name').textContent = home.name || 'Bask';
   document.getElementById('signin-name').textContent = home.name || 'Bask';
 
   fill(document.getElementById('libraries'), ...(home.sections || []).map((section) =>
     el('a', { href: '#/library/' + section.id, text: section.title })));
   markLibrary(location.hash || '#/');
+}
+
+async function homeView() {
+  const home = await api('GET', '/home');
+  drawBar(home);
 
   const resume = home.continue || [];
 

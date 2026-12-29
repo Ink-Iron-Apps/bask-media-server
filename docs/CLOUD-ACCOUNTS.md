@@ -255,6 +255,15 @@ named from the assertion, and the request is refused with **403** rather than
 the Users page marked *invited* and *waiting*, with an Allow button, and the
 Settings card counts how many are.
 
+The owner's own account is the one exception, and an assertion does not make
+it: an administrator who is already signed in presses *Tie it to my account* on
+the Settings page. The server asks the service who owns it, stores that
+account's id against the administrator's, and from then on signing in to Bask
+with it opens that account and its history. Whoever holds that Bask account can
+then administer this server, which the page says before it is done. A waiting
+account that was made before the two were tied is replaced if nothing is in it,
+and unlinking the server unties every administrator.
+
 Once allowed it reaches exactly the libraries that account was granted, read
 through the same path every other credential uses. There is no token row, so
 there is no device grant to combine and nothing to revoke per device; revoking

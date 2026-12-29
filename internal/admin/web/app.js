@@ -10,6 +10,14 @@
 
 const API = '/admin/api';
 
+// The player shows these pages inside itself, so watching and managing are one
+// site. It then supplies the shadow root they are drawn in and decides when
+// they are on screen. On a server with no player this file is the whole page
+// and host is null.
+const host = window.baskManage || null;
+const page = host ? host.root : document;
+const HOME = host ? '#/manage/' : '#/';
+
 /* ---------- plumbing ---------- */
 
 async function api(method, path, body) {
@@ -87,7 +95,7 @@ function el(tag, props, ...children) {
 
 let toastTimer = null;
 function toast(message, bad) {
-  const box = document.getElementById('toast');
+  const box = page.getElementById('toast');
   box.textContent = message;
   box.classList.toggle('bad', !!bad);
   box.hidden = false;
@@ -141,21 +149,22 @@ function when(iso) {
 
 function showSignIn() {
   stopPolling();
-  document.getElementById('app').hidden = true;
-  document.getElementById('signin').hidden = false;
-  document.getElementById('token').focus();
+  if (host) { host.signedOut(); return; }
+  page.getElementById('app').hidden = true;
+  page.getElementById('signin').hidden = false;
+  page.getElementById('token').focus();
 }
 
 function showApp() {
-  document.getElementById('signin').hidden = true;
-  document.getElementById('app').hidden = false;
+  page.getElementById('signin').hidden = true;
+  page.getElementById('app').hidden = false;
 }
 
-document.getElementById('signin-form').addEventListener('submit', async (event) => {
+if (!host) page.getElementById('signin-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const box = document.getElementById('signin-error');
+  const box = page.getElementById('signin-error');
   box.hidden = true;
-  const input = document.getElementById('token');
+  const input = page.getElementById('token');
   try {
     const me = await api('POST', '/session', { token: input.value });
     input.value = '';
@@ -168,13 +177,13 @@ document.getElementById('signin-form').addEventListener('submit', async (event) 
   }
 });
 
-document.getElementById('signout').addEventListener('click', async () => {
+if (!host) page.getElementById('signout').addEventListener('click', async () => {
   try { await api('DELETE', '/session'); } catch (err) { /* signing out is final either way */ }
   showSignIn();
 });
 
 function identify(me) {
-  document.getElementById('who').textContent = me && me.username ? me.username : '';
+  page.getElementById('who').textContent = me && me.username ? me.username : '';
 }
 
 /* ---------- routing ---------- */
@@ -194,17 +203,17 @@ function poll(fn) {
 }
 
 function currentView() {
-  const name = (location.hash || '#/overview').replace('#/', '');
+  const name = (location.hash || '').replace(HOME, '');
   return views[name] ? name : 'overview';
 }
 
 async function render() {
   const name = currentView();
-  for (const link of document.querySelectorAll('.side a')) {
+  for (const link of page.querySelectorAll('.side a')) {
     link.classList.toggle('on', link.dataset.view === name);
   }
   stopPolling();
-  const main = document.getElementById('main');
+  const main = page.getElementById('main');
   fill(main,el('p', { class: 'muted', text: 'Loading…' }));
   try {
     await views[name](main);
@@ -214,7 +223,7 @@ async function render() {
   }
 }
 
-window.addEventListener('hashchange', render);
+if (!host) window.addEventListener('hashchange', render);
 
 /* ---------- shared pieces ---------- */
 
@@ -361,7 +370,7 @@ views.overview = async function (main) {
     // second round trip would show the two halves a moment apart.
     const [o, now] = await Promise.all([api('GET', '/overview'), api('GET', '/playing')]);
     const streams = (now && now.playing) || [];
-    document.getElementById('brand-name').textContent = o.name || 'Bask';
+    page.getElementById('brand-name').textContent = o.name || 'Bask';
     const s = o.stats || {};
     const running = (o.jobs || []).filter((j) => j.state === 'running');
 
@@ -454,7 +463,7 @@ views.libraries = async function (main) {
                 try {
                   await api('POST', '/sections/' + sec.id + '/scan');
                   toast('Scanning ' + sec.title + '.');
-                  location.hash = '#/jobs';
+                  location.hash = HOME + 'jobs';
                 } catch (err) { failed(err); }
               },
             },
@@ -692,7 +701,7 @@ function editSection(sec) {
       el('button', { text: 'Cancel', on: { click: () => render() } })),
     picker);
 
-  const main = document.getElementById('main');
+  const main = page.getElementById('main');
   fill(main,el('div', { class: 'head' }, el('h1', { text: 'Libraries' })), card);
 }
 
@@ -851,7 +860,7 @@ function bulkCard(picked, done) {
 // editItem is the editor for one item: the fields, and the provider's other
 // entries.
 async function editItem(id) {
-  const main = document.getElementById('main');
+  const main = page.getElementById('main');
   let detail;
   try {
     detail = await api('GET', '/items/' + id);
@@ -1465,7 +1474,7 @@ async function editCollection(id) {
     const label = (item) =>
       item.title + (item.year ? ' (' + item.year + ')' : '') + ' · ' + item.library;
 
-    const main = document.getElementById('main');
+    const main = page.getElementById('main');
 
     const save = async () => {
       try {
@@ -1777,13 +1786,11 @@ views.users = async function (main) {
       // An invited account arrives here able to reach nothing, so saying so
       // in the row is what tells an administrator there is something to do.
       user.active === false ? el('span', { class: 'badge failed', text: 'waiting' }) : null,
-      user.fromCloud ? el('span', { class: 'badge', text: 'invited' }) : null),
-    el('td', { class: 'muted', text: user.fromCloud ? 'a Bask account' : count(user.tokens, 'token') }),
+      user.fromCloud ? el('span', { class: 'badge', text: user.admin ? 'Bask account' : 'invited' }) : null),
+    el('td', { class: 'muted', text: user.fromCloud && !user.admin ? 'a Bask account' : count(user.tokens, 'token') }),
     el('td', { class: 'muted', text: when(user.createdAt) }),
     el('td', { class: 'right' }, el('div', { class: 'row actions' },
-      // An invited account holds no token: the account service signs for it
-      // on each request, so there is nothing here to list or revoke.
-      user.fromCloud ? null : el('button', { text: 'Tokens', on: { click: () => showTokens(user) } }),
+      el('button', { text: 'Tokens', on: { click: () => showTokens(user) } }),
       el('button', { text: 'Settings', on: { click: () => editLimits(user) } }),
       el('button', {
         class: user.active === false ? 'primary' : '',
@@ -1933,7 +1940,7 @@ function inviteCard(cloud, libraries, invited) {
 // showSecret displays a token once, because once is all the server can do: it
 // stores only the hash, so this value cannot be shown again.
 function showSecret(token, note, heading) {
-  const box = document.getElementById('secret') || document.getElementById('main');
+  const box = page.getElementById('secret') || page.getElementById('main');
   fill(box,el('div', { class: 'card' },
     el('h2', { text: heading || 'This token is shown once' }),
     el('p', { class: 'muted', text: note }),
@@ -2084,7 +2091,7 @@ function editLimits(user) {
         : null,
       el('button', { text: 'Cancel', on: { click: () => render() } })));
 
-  const main = document.getElementById('main');
+  const main = page.getElementById('main');
   fill(main, el('div', { class: 'head' }, el('h1', { text: 'Users' })), card);
 }
 
@@ -2170,7 +2177,7 @@ async function showTokens(user) {
         : null,
     ]);
 
-    const main = document.getElementById('main');
+    const main = page.getElementById('main');
     fill(main,
       el('div', { class: 'head' }, el('div', {}, el('h1', { text: user.username }),
         el('p', { class: 'muted', text: 'One token per device is worth the minute it costs: revoking one then signs out one television, and the libraries ticked under a token are the only ones that device can reach.' })),
@@ -2466,7 +2473,7 @@ views.settings = async function (main) {
           click: async () => {
             try {
               await api('PATCH', '/settings', { name: name.value });
-              document.getElementById('brand-name').textContent = name.value;
+              page.getElementById('brand-name').textContent = name.value;
               toast('Saved.');
             } catch (err) { failed(err); }
           },
@@ -2722,11 +2729,12 @@ function accountServiceCard(account) {
         el('tr', {}, el('th', { text: 'This server' }), el('td', { class: 'mono', text: data.link.serverId })),
         el('tr', {}, el('th', { text: 'Claimed' }), el('td', { class: 'muted', text: when(data.link.claimedAt) })))),
       data.waiting
-        ? el('p', {}, el('a', { href: '#/users',
+        ? el('p', {}, el('a', { href: HOME + 'users',
           text: data.waiting === 1
             ? 'One account is waiting to be allowed →'
             : data.waiting + ' accounts are waiting to be allowed →' }))
         : el('p', { class: 'muted', text: 'Nobody is waiting. Invite people on the Users page, where you choose what they can watch.' }),
+      ownerPart(),
       el('h3', { text: 'Where this server can be reached' }),
       direct ? el('div', {},
         el('label', { for: 'cloud-direct', class: 'inline' }, directBox, ' Let people connect straight to this server from the internet'),
@@ -2797,6 +2805,51 @@ function accountServiceCard(account) {
         },
       },
     })));
+}
+
+// ownerPart ties the Bask account that owns this server to the administrator
+// signed in here, so signing in to Bask with it opens this account, with its
+// history, rather than a new one waiting to be allowed.
+//
+// Asked for after the page is drawn: the answer comes from the account
+// service, and the settings page must not wait for it.
+function ownerPart() {
+  const box = el('div', {}, el('p', { class: 'muted', text: 'Asking the account service who owns this server…' }));
+  const draw = async () => {
+    let owner;
+    try {
+      owner = await api('GET', '/cloud/owner');
+    } catch (err) {
+      fill(box, el('p', { class: 'error', text: err.message }));
+      return;
+    }
+    const act = (label, method, done, question, look) => el('button', {
+      class: look,
+      text: label,
+      on: {
+        click: async () => {
+          if (!confirm(question)) return;
+          try {
+            await api(method, '/cloud/owner', method === 'PUT' ? { id: owner.id } : undefined);
+            toast(done);
+            draw();
+          } catch (err) { failed(err); }
+        },
+      },
+    });
+    fill(box,
+      el('h3', { text: 'Your own Bask account' }),
+      el('p', {}, 'This server belongs to ', el('strong', { text: owner.email || owner.name }), '. ',
+        owner.username ? 'Signing in to Bask with it opens the account "' + owner.username + '" here.'
+          : 'It is not tied to an account here, so Bask would treat it as somebody new.'),
+      el('div', { class: 'row' }, owner.username
+        ? act('Untie it', 'DELETE', 'Untied.',
+          'Untie this Bask account?\n\nDevices already signed in stay signed in until you revoke their tokens on the Users page.', 'danger')
+        : act('Tie it to my account', 'PUT', 'Tied. Sign in to Bask with that account on any device.',
+          'Tie ' + (owner.email || owner.name) + ' to the account you are signed in with?\n\nWhoever can sign in to that Bask account will be able to administer this server.', 'primary')));
+  };
+  draw();
+  return box;
 }
 
 // webhookCard is where this server tells somewhere else what happened.
@@ -3002,7 +3055,7 @@ function plexImportCard(users) {
             });
             token.value = '';
             toast('Bringing it over.');
-            location.hash = '#/jobs';
+            location.hash = HOME + 'jobs';
           } catch (err) { failed(err); }
         },
       },
@@ -3050,7 +3103,7 @@ function backupCard(backups) {
           try {
             await api('POST', '/backups');
             toast('Backing up.');
-            location.hash = '#/jobs';
+            location.hash = HOME + 'jobs';
           } catch (err) { failed(err); }
         },
       },
@@ -3063,7 +3116,11 @@ function backupCard(backups) {
 
 /* ---------- start ---------- */
 
-(async function () {
+if (host) {
+  host.render = render;
+  host.leave = stopPolling;
+  render();
+} else (async function () {
   try {
     const me = await api('GET', '/session');
     showApp();

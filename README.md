@@ -44,6 +44,9 @@ and the Plex vocabulary never reaches storage or scanning.
   all three surfaces instead of becoming rows in the library
 - Hardware encoding where the machine has it: VAAPI, NVENC, QSV,
   VideoToolbox or AMF, proved on the machine before it is used
+- Watching and managing in one site: an administrator has a Manage link beside
+  the libraries, and the server's own pages open inside the player. An address
+  given to the internet has no management on it
 - Now Playing in the admin interface: who is watching what, on which device,
   how far in, and whether anything is being converted — with a button that
   stops a stream and tells the client why

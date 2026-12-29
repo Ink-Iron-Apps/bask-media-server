@@ -113,6 +113,11 @@ type Server struct {
 	// default.
 	SessionTTL time.Duration
 
+	// Player is where the watching interface is, such as /web/. It shows these
+	// pages inside itself, so a browser that asks for them is sent there.
+	// Empty means they stand alone.
+	Player string
+
 	once  sync.Once
 	gate  signInGate
 	since time.Time
@@ -172,6 +177,9 @@ func (s *Server) Handler() http.Handler {
 	authed("DELETE /admin/api/cloud", s.unlinkCloud)
 	authed("PUT /admin/api/cloud/addresses", s.publishCloudAddresses)
 	authed("PUT /admin/api/cloud/direct", s.setDirect)
+	authed("GET /admin/api/cloud/owner", s.cloudOwner)
+	authed("PUT /admin/api/cloud/owner", s.tieCloudOwner)
+	authed("DELETE /admin/api/cloud/owner", s.untieCloudOwner)
 	authed("GET /admin/api/cloud/invitations", s.cloudInvitations)
 	authed("POST /admin/api/cloud/invitations", s.inviteToCloud)
 	authed("DELETE /admin/api/cloud/invitations/{email}", s.withdrawInvitation)
@@ -247,6 +255,17 @@ func (s *Server) authenticate(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		secret, fromLegacy := httpsession.Read(r)
+		if token := strings.TrimSpace(r.Header.Get(tokenHeader)); secret == "" && token != "" {
+			// Bask, which manages the server it plays from and holds a token
+			// rather than a cookie. A header only: a token in an address ends
+			// up in logs.
+			user, ok := s.administrator(w, r, token)
+			if !ok {
+				return
+			}
+			next(w, r.WithContext(context.WithValue(r.Context(), sessionUserKey{}, user)))
+			return
+		}
 		if secret == "" {
 			writeError(w, http.StatusUnauthorized, "sign in first")
 			return
@@ -279,6 +298,37 @@ func (s *Server) authenticate(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), sessionUserKey{}, user)))
 	}
+}
+
+// tokenHeader is where a client of this server already puts its token.
+const tokenHeader = "X-Plex-Token"
+
+// administrator resolves an administrator's token, or answers the request and
+// reports false. Guesses are counted together, whichever way they arrive.
+func (s *Server) administrator(w http.ResponseWriter, r *http.Request, token string) (*domain.User, bool) {
+	if wait, ok := s.gate.allow(time.Now()); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeError(w, http.StatusTooManyRequests, "too many attempts; wait a moment")
+		return nil, false
+	}
+	user, err := s.DB.UserForToken(r.Context(), token)
+	if errors.Is(err, store.ErrNotFound) {
+		s.gate.failed(time.Now())
+		s.logger().Warn("rejected an admin token", "remote", clientIP(r))
+		writeError(w, http.StatusUnauthorized, "that token is not valid")
+		return nil, false
+	}
+	if err != nil {
+		s.fail(w, "resolve token", err)
+		return nil, false
+	}
+	if !user.Admin {
+		// Not counted against the gate: the token is good, and a family
+		// member's Bask asking whether it may manage must not lock anybody out.
+		writeError(w, http.StatusForbidden, "that token belongs to an account that cannot administer the server")
+		return nil, false
+	}
+	return user, true
 }
 
 func sessionUser(ctx context.Context) *domain.User {

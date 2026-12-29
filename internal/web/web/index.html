@@ -31,7 +31,7 @@
       <input id="search" type="search" placeholder="Search" spellcheck="false" aria-label="Search the library">
     </form>
     <div class="who">
-      <a id="to-admin" href="/admin/" class="muted" hidden>Admin</a>
+      <a id="to-manage" href="#/manage/overview" class="muted" hidden>Manage</a>
       <!-- Only for an account with a rating ceiling, and only where a PIN
            exists to lift it with. -->
       <button id="unlock" class="link" hidden></button>
@@ -40,6 +40,9 @@
     </div>
   </header>
   <main id="main" class="main"></main>
+  <!-- The administration pages, in a shadow root so that neither stylesheet
+       reaches the other. Empty until an administrator opens them. -->
+  <div id="manage" hidden></div>
 </div>
 
 <!-- Music plays on in its own bar while the library is browsed, which is the

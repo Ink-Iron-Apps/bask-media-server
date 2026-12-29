@@ -23,7 +23,15 @@ var web embed.FS
 // without being asked to fetch them again on every page view.
 var buildTime = time.Now()
 
+// page is the interface by itself, or the way to it where a player shows it.
+//
+// The player asks for it with ?inside and takes the parts it needs.
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	if s.Player != "" && !r.URL.Query().Has("inside") {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.Redirect(w, r, s.Player+"#/manage/overview", http.StatusFound)
+		return
+	}
 	body, err := web.ReadFile("web/index.html")
 	if err != nil {
 		s.fail(w, "read the admin page", err)

@@ -505,6 +505,43 @@ func normaliseIssuer(issuer string) (string, error) {
 	return parsed.Scheme + "://" + parsed.Host, nil
 }
 
+// Owner is the Bask account a server belongs to.
+type Owner struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+// Owner asks the service whose server this is.
+func (s *Service) Owner(ctx context.Context) (*Owner, error) {
+	s.mu.Lock()
+	link, err := s.load(ctx)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if link == nil {
+		return nil, ErrNotLinked
+	}
+	var out struct {
+		Members []struct {
+			Owner
+			Owns bool `json:"owner"`
+		} `json:"members"`
+	}
+	err = s.call(ctx, http.MethodGet, link.Issuer+"/servers/"+url.PathEscape(link.ServerID)+"/members",
+		link.Secret, nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	for _, member := range out.Members {
+		if member.Owns && member.ID != "" {
+			return &member.Owner, nil
+		}
+	}
+	return nil, errors.New("the account service did not say who owns this server")
+}
+
 // Invitation is a link to send to somebody.
 type Invitation struct {
 	Email     string `json:"email"`

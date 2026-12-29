@@ -116,6 +116,10 @@ func (s *Server) unlinkCloud(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, "unlink the account service", err)
 		return
 	}
+	if err := s.DB.UntieCloudAdmins(r.Context()); err != nil {
+		s.fail(w, "untie administrators", err)
+		return
+	}
 	// The accounts a cloud identity created are left alone on purpose: they
 	// hold library grants somebody made, and deleting them would quietly undo
 	// that work. Nothing can authenticate as them while there is no link.
