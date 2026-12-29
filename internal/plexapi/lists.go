@@ -87,6 +87,28 @@ func (s *Server) playlists(w http.ResponseWriter, r *http.Request) {
 	write(w, r, out)
 }
 
+// playlist answers for one of them, which is how a client opens a playlist it
+// knows only by its id.
+func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("playlist"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad playlist", http.StatusBadRequest)
+		return
+	}
+	found, err := s.db(r.Context()).Playlist(r.Context(), userFrom(r.Context()).ID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "no such playlist", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		s.fail(w, "read playlist", err)
+		return
+	}
+	write(w, r, container{
+		Identifier: "com.plexapp.plugins.library", Size: 1, Metadata: []entry{playlistEntry(*found)},
+	})
+}
+
 func playlistEntry(p domain.Playlist) entry {
 	return entry{
 		Elem:      "Playlist",

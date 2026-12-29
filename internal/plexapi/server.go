@@ -120,6 +120,10 @@ func (s *Server) Handler() http.Handler {
 	authed("GET /bask/books/{key}", s.book)
 	authed("PUT /bask/books/{key}/place", s.saveBookPlace)
 
+	// Universes in one order, each taken as a playlist of one's own.
+	authed("GET /bask/timelines", s.timelines)
+	authed("POST /bask/timelines/{id}", s.takeTimeline)
+
 	authed("GET /library/sections", s.sections)
 	authed("GET /library/sections/{id}/all", s.sectionAll)
 	// Both methods: the programs that manage a library use GET, and Plex's
@@ -178,6 +182,7 @@ func (s *Server) Handler() http.Handler {
 	// Playlists, which Plex keeps at the root rather than under a library.
 	authed("GET /playlists", s.playlists)
 	authed("POST /playlists", s.playlists)
+	authed("GET /playlists/{playlist}", s.playlist)
 	authed("GET /playlists/{playlist}/items", s.playlistItems)
 	authed("PUT /playlists/{playlist}/items", s.playlistItems)
 	authed("DELETE /playlists/{playlist}/items/{entry}", s.removePlaylistItem)
