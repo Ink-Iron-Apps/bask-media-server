@@ -61,13 +61,13 @@ func (s *Server) filters(w http.ResponseWriter, r *http.Request) {
 	// row leading to an empty list of values is a menu entry that wastes a
 	// tap and says nothing.
 	top := string(section.Kind.TopKind())
+	offered, err := s.db(r.Context()).FiltersOffered(r.Context(), section.ID, top)
+	if err != nil {
+		s.fail(w, "list filters", err)
+		return
+	}
 	for _, kind := range store.TagKinds() {
-		values, err := s.db(r.Context()).SectionTags(r.Context(), section.ID, top, kind)
-		if err != nil {
-			s.fail(w, "list "+string(kind)+"s", err)
-			return
-		}
-		if len(values) == 0 {
+		if !offered.Tags[kind] {
 			continue
 		}
 		out.Directory = append(out.Directory, entry{
@@ -81,12 +81,7 @@ func (s *Server) filters(w http.ResponseWriter, r *http.Request) {
 	// somebody in this library is credited with it, which is to say only
 	// where the library asked for people at all.
 	for _, role := range domain.CreditRoles() {
-		names, err := s.db(r.Context()).SectionPeople(r.Context(), section.ID, top, role)
-		if err != nil {
-			s.fail(w, "list "+string(role)+"s", err)
-			return
-		}
-		if len(names) == 0 {
+		if !offered.Roles[role] {
 			continue
 		}
 		out.Directory = append(out.Directory, entry{
@@ -95,10 +90,7 @@ func (s *Server) filters(w http.ResponseWriter, r *http.Request) {
 			Key: base + "/" + string(role), Title: roleLabel(role),
 		})
 	}
-	if studios, err := s.db(r.Context()).StudioNames(r.Context(), section.ID, top); err != nil {
-		s.fail(w, "list studios", err)
-		return
-	} else if len(studios) > 0 {
+	if offered.Studio {
 		out.Directory = append(out.Directory, entry{
 			Elem: "Directory", Type: "filter",
 			Filter: "studio", FilterType: "string",

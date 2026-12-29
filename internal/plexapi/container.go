@@ -12,11 +12,13 @@
 package plexapi
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/inknironapps/bask-media-server/internal/domain"
@@ -313,6 +315,11 @@ type part struct {
 	Duration  int64  `xml:"duration,attr,omitempty" json:"duration,omitempty"`
 	Decision  string `xml:"decision,attr,omitempty" json:"decision,omitempty"`
 
+	// Exists and Accessible are only sent to a client that asked for the
+	// files to be looked at, and only when the disk answered.
+	Exists     *bool `xml:"exists,attr,omitempty" json:"exists,omitempty"`
+	Accessible *bool `xml:"accessible,attr,omitempty" json:"accessible,omitempty"`
+
 	// Stream describes the tracks inside the file, and the sidecars beside
 	// it: the picture, the sound to choose between, and the subtitles.
 	Stream []stream `xml:"Stream,omitempty" json:"Stream,omitempty"`
@@ -377,6 +384,15 @@ type location struct {
 // write sends a container as XML or JSON depending on what the client asked
 // for, which Plex decides from the Accept header alone.
 func write(w http.ResponseWriter, r *http.Request, c container) {
+	// A page of films is five times smaller this way, which is most of the
+	// wait for somebody on the far end of a home upload.
+	w.Header().Add("Vary", "Accept-Encoding")
+	if len(c.Metadata)+len(c.Hub)+len(c.SearchResult)+len(c.Directory) > 1 && acceptsGzip(r) {
+		w.Header().Set("Content-Encoding", "gzip")
+		packed := gzip.NewWriter(w)
+		defer packed.Close()
+		w = packedWriter{ResponseWriter: w, packed: packed}
+	}
 	if wantsJSON(r) {
 		w.Header().Set("Content-Type", "application/json")
 		// A JSON MediaContainer is wrapped in its own name, unlike the XML.
@@ -393,6 +409,24 @@ func write(w http.ResponseWriter, r *http.Request, c container) {
 	if err := encodeXML(w, c); err != nil {
 		return
 	}
+}
+
+type packedWriter struct {
+	http.ResponseWriter
+	packed *gzip.Writer
+}
+
+func (p packedWriter) Write(b []byte) (int, error) { return p.packed.Write(b) }
+
+func acceptsGzip(r *http.Request) bool {
+	for _, one := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		name, params, _ := strings.Cut(strings.TrimSpace(one), ";")
+		if strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			weight := strings.ReplaceAll(params, " ", "")
+			return weight != "q=0" && !strings.HasPrefix(weight, "q=0.0")
+		}
+	}
+	return false
 }
 
 func wantsJSON(r *http.Request) bool {

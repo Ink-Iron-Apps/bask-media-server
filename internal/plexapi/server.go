@@ -460,10 +460,16 @@ func (s *Server) sectionAll(w http.ResponseWriter, r *http.Request) {
 	viewGroup := string(kind)
 	if want, nested := nestedWanted(r, kind); nested {
 		want.Section = id
+		if countOnly(r) {
+			want.Size = 1
+		}
 		items, total, err := s.db(r.Context()).Inside(r.Context(), want)
 		if err != nil {
 			s.fail(w, "list items", err)
 			return
+		}
+		if countOnly(r) {
+			items = nil
 		}
 		s.list(w, r, section.Title, items, total)
 		return
@@ -491,10 +497,16 @@ func (s *Server) sectionAll(w http.ResponseWriter, r *http.Request) {
 	}
 	page.Studio = strings.TrimSpace(r.URL.Query().Get("studio"))
 	page.Sort, page.Desc = store.ParseSort(r.URL.Query().Get("sort"))
+	if countOnly(r) {
+		page.Size = 1
+	}
 	items, total, err := s.db(r.Context()).SectionItems(r.Context(), id, kind, page)
 	if err != nil {
 		s.fail(w, "list items", err)
 		return
+	}
+	if countOnly(r) {
+		items = nil
 	}
 
 	out := container{
@@ -571,6 +583,9 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 		out.LibrarySectionID, out.LibrarySectionTitle = section.ID, section.Title
 	}
 	s.appendItems(r.Context(), &out, section, items, allExtras)
+	if len(items) == 1 && truthy(r.URL.Query().Get("checkFiles")) {
+		checkFiles(out.Metadata[0].Media)
+	}
 	if len(items) == 1 && items[0].Kind == domain.KindShow && truthy(r.URL.Query().Get("includeOnDeck")) {
 		if next := s.nextOf(r.Context(), items[0].ID); next != nil {
 			out.Metadata[0].OnDeck = &deck{Metadata: *next}
@@ -1639,6 +1654,17 @@ func reachesEnd(end, duration time.Duration) bool {
 // under the same names in the query, and clients use both.
 func pageFrom(r *http.Request) store.Page {
 	return store.Page{Start: intFrom(r, "X-Plex-Container-Start"), Size: intFrom(r, "X-Plex-Container-Size")}
+}
+
+// countOnly is a client asking for a page of nothing, which is how it asks
+// how many there are. No size at all is a different question.
+func countOnly(r *http.Request) bool {
+	const name = "X-Plex-Container-Size"
+	asked := r.Header.Get(name)
+	if asked == "" {
+		asked = r.URL.Query().Get(name)
+	}
+	return strings.TrimSpace(asked) == "0"
 }
 
 func intFrom(r *http.Request, name string) int {
