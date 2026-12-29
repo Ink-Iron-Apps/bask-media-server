@@ -93,6 +93,9 @@ func Open(ctx context.Context, path string) (*DB, error) {
 //   - WAL, so a scan writing in the background does not block a client reading
 //     in the foreground. This is the single biggest responsiveness win.
 //   - busy_timeout, so the rare collision waits rather than failing a request.
+//     Thirty seconds and not five: on a slow disk that is also being scanned,
+//     one batch of a scan has held the write lock for longer than five, and
+//     that ended a subtitle check two hours in.
 //   - cache_size as a negative number, which SQLite reads as KiB rather than
 //     pages: 8 MiB, deliberately small. The default would grow with use, and
 //     the budget has no room for a page cache that decides its own size.
@@ -102,7 +105,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 func dsn(path string) string {
 	pragmas := []string{
 		"_pragma=journal_mode(WAL)",
-		"_pragma=busy_timeout(5000)",
+		"_pragma=busy_timeout(30000)",
 		"_pragma=foreign_keys(on)",
 		"_pragma=synchronous(normal)",
 		"_pragma=cache_size(-8000)",

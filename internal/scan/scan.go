@@ -128,7 +128,7 @@ type found struct {
 // caller did not say. Large enough that a scan is not a fsync per file,
 // small enough that the write lock is held briefly and the write-ahead log
 // stays small.
-const defaultBatch = 500
+const defaultBatch = 100
 
 func (s *Scanner) Section(ctx context.Context, section domain.Section) (Result, error) {
 	return s.run(ctx, section, nil)
@@ -202,10 +202,10 @@ func (s *Scanner) run(ctx context.Context, section domain.Section, places []Plac
 	//
 	// The difference is which lock is held and for how long. Writing per
 	// file leaves SQLite's single write lock open while this loop waits on
-	// the channel for the next probe, so a batch of 500 files holds it for
-	// as long as 500 probes take — minutes on a busy disk, during which
+	// the channel for the next probe, so a batch of 100 files holds it for
+	// as long as 100 probes take — minutes on a busy disk, during which
 	// every other writer in the process fails with SQLITE_BUSY. Gathering
-	// first means the lock is held for a few hundred inserts with no I/O
+	// first means the lock is held for a hundred files' inserts with no I/O
 	// between them.
 	size := s.Batch
 	if size <= 0 {
