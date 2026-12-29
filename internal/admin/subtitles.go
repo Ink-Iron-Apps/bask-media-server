@@ -102,6 +102,9 @@ func (s *Server) fetchSubtitle(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, opensubtitles.ErrQuota):
 		writeError(w, http.StatusTooManyRequests, err.Error())
 		return
+	case errors.Is(err, opensubtitles.ErrSignIn):
+		writeError(w, http.StatusConflict, err.Error())
+		return
 	case errors.Is(err, subtitles.ErrNotWritable):
 		// Worth saying plainly: nothing this server can do fixes it, and
 		// whoever owns the folder can.
@@ -144,4 +147,60 @@ func (s *Server) itemAndFile(w http.ResponseWriter, r *http.Request) (*domain.It
 	}
 	part := item.Parts[0]
 	return item, &part, true
+}
+
+// setSubtitleAccount saves an account at the subtitle service, once the
+// service has agreed that it is one, and says what it is allowed a day.
+func (s *Server) setSubtitleAccount(w http.ResponseWriter, r *http.Request) {
+	if s.Fetcher == nil {
+		writeError(w, http.StatusConflict, "this server cannot search for subtitles")
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	login := opensubtitles.Login{Username: strings.TrimSpace(body.Username), Password: body.Password}
+	if login.Username == "" || login.Password == "" {
+		writeError(w, http.StatusBadRequest, "both a username and a password")
+		return
+	}
+
+	downloads, err := s.Fetcher.SignIn(r.Context(), login)
+	switch {
+	case errors.Is(err, subtitles.ErrOff):
+		writeError(w, http.StatusConflict, "save an OpenSubtitles key first: signing in needs one too")
+		return
+	case errors.Is(err, opensubtitles.ErrSignIn):
+		writeError(w, http.StatusBadRequest, "OpenSubtitles refused that username and password, so nothing was saved")
+		return
+	case err != nil:
+		writeError(w, http.StatusBadGateway, "nothing was saved: "+err.Error())
+		return
+	}
+	// The password first, so a failure between the two leaves a password with
+	// no name, which is no account, and not a name with the wrong password.
+	if err := s.DB.SetServerValue(r.Context(), store.KeySubtitlePassword, login.Password); err != nil {
+		s.fail(w, "save the subtitle account", err)
+		return
+	}
+	if err := s.DB.SetServerValue(r.Context(), store.KeySubtitleUser, login.Username); err != nil {
+		s.fail(w, "save the subtitle account", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"downloads": downloads})
+}
+
+// forgetSubtitleAccount goes back to the key alone.
+func (s *Server) forgetSubtitleAccount(w http.ResponseWriter, r *http.Request) {
+	for _, key := range []string{store.KeySubtitleUser, store.KeySubtitlePassword} {
+		if err := s.DB.SetServerValue(r.Context(), key, ""); err != nil {
+			s.fail(w, "forget the subtitle account", err)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

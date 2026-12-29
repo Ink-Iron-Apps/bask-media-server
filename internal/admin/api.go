@@ -856,6 +856,11 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, "read settings", err)
 		return
 	}
+	subtitleUser, err := s.DB.ServerValue(r.Context(), store.KeySubtitleUser)
+	if err != nil {
+		s.fail(w, "read settings", err)
+		return
+	}
 	tvdbKey, err := s.DB.ServerValue(r.Context(), store.KeyTVDB)
 	if err != nil {
 		s.fail(w, "read settings", err)
@@ -906,6 +911,8 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) {
 		// The subtitle service, which is off until there is a key: nothing
 		// about this library reaches a third party before that.
 		"subtitleKeyStored": subtitleKey != "",
+		// The account there, by name; its password is never sent.
+		"subtitleUser": subtitleUser,
 		// TheTVDB, which is artwork only: BMS matches a library against one
 		// service, and a second set of ids and titles would need a rule for
 		// which wins. A key here adds a shelf of pictures, nothing else.

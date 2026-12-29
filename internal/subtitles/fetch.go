@@ -42,6 +42,13 @@ type Fetcher struct {
 	// is already running.
 	Key func(ctx context.Context) (string, error)
 
+	// Login resolves the account to download as, for the same reason. Nil or
+	// an empty name means none.
+	Login func(ctx context.Context) (opensubtitles.Login, error)
+
+	// session is the account's sign-in, kept between requests.
+	session opensubtitles.Session
+
 	Log *slog.Logger
 }
 
@@ -315,7 +322,29 @@ func (f *Fetcher) client(ctx context.Context) (*opensubtitles.Client, error) {
 	if strings.TrimSpace(key) == "" {
 		return nil, ErrOff
 	}
-	return &opensubtitles.Client{Key: key}, nil
+	client := &opensubtitles.Client{Key: key, Session: &f.session}
+	if f.Login != nil {
+		if client.Login, err = f.Login(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return client, nil
+}
+
+// SignIn tries an account before it is saved, and returns how many downloads
+// a day it has.
+func (f *Fetcher) SignIn(ctx context.Context, login opensubtitles.Login) (int, error) {
+	client, err := f.client(ctx)
+	if err != nil {
+		return 0, err
+	}
+	// Its own session until it works, so a mistyped password does not put
+	// out the sign-in already in use.
+	client.Login, client.Session = login, &opensubtitles.Session{}
+	if err := client.SignIn(ctx); err != nil {
+		return 0, err
+	}
+	return client.Session.Allowed(), nil
 }
 
 // On reports whether this server can search at all, which is what an

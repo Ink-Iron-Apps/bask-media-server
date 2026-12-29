@@ -50,6 +50,11 @@ const (
 	// searching is off, which is the default: nothing about a library
 	// reaches a third party until somebody puts a key here.
 	KeyOpenSubtitles = "opensubtitles_key"
+	// KeySubtitleUser and KeySubtitlePassword are an account there, which
+	// has a larger daily allowance than a key alone. Optional. The password
+	// is stored as it is, because the service takes nothing else.
+	KeySubtitleUser     = "opensubtitles_user"
+	KeySubtitlePassword = "opensubtitles_password"
 
 	// KeyEnrichEvery and KeyMarkersEvery are how often the server-wide
 	// passes run without being asked, in minutes, and empty or zero means

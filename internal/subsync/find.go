@@ -85,7 +85,8 @@ func (f *Finder) Run(ctx context.Context) (Found, error) {
 		case errors.Is(err, opensubtitles.ErrQuota):
 			result.OutOfDownloads = true
 			return result, nil
-		case errors.Is(err, subtitles.ErrOff), errors.Is(err, opensubtitles.ErrNoKey):
+		case errors.Is(err, subtitles.ErrOff), errors.Is(err, opensubtitles.ErrNoKey),
+			errors.Is(err, opensubtitles.ErrSignIn):
 			return result, err
 		case err != nil:
 			f.logger().Warn("could not look for another subtitle", "path", task.Part.Path, "error", err)

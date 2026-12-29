@@ -38,6 +38,7 @@ import (
 	"github.com/inknironapps/bask-media-server/internal/jobs"
 	"github.com/inknironapps/bask-media-server/internal/metadata/wikidata"
 	"github.com/inknironapps/bask-media-server/internal/nowplaying"
+	"github.com/inknironapps/bask-media-server/internal/opensubtitles"
 	"github.com/inknironapps/bask-media-server/internal/plexapi"
 	"github.com/inknironapps/bask-media-server/internal/scan"
 	"github.com/inknironapps/bask-media-server/internal/shelf"
@@ -463,6 +464,14 @@ func run(ctx context.Context, log *slog.Logger, cfg runConfig) error {
 		Log: log,
 		Key: func(ctx context.Context) (string, error) {
 			return db.ServerValue(ctx, store.KeyOpenSubtitles)
+		},
+		Login: func(ctx context.Context) (opensubtitles.Login, error) {
+			user, err := db.ServerValue(ctx, store.KeySubtitleUser)
+			if err != nil || user == "" {
+				return opensubtitles.Login{}, err
+			}
+			password, err := db.ServerValue(ctx, store.KeySubtitlePassword)
+			return opensubtitles.Login{Username: user, Password: password}, err
 		},
 	}
 	runner.Shop = fetcher

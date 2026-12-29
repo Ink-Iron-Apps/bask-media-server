@@ -49,6 +49,12 @@ type Client struct {
 	// Key is the API key. Empty means every call reports ErrNoKey.
 	Key string
 
+	// Login is the account downloads are made as. Empty means none, and the
+	// smaller allowance that goes with it. Session holds the sign-in, and is
+	// shared by every client made for the same account.
+	Login   Login
+	Session *Session
+
 	// HTTP is the client used. Nil means one with a timeout, because a
 	// subtitle search must not be able to hang a playback request.
 	HTTP *http.Client
@@ -199,6 +205,11 @@ func (c *Client) Download(ctx context.Context, fileID int64) ([]byte, string, er
 	if c.Key == "" {
 		return nil, "", ErrNoKey
 	}
+	// Refused rather than downloaded without the account, which would quietly
+	// spend the smaller allowance and never say why it ran out.
+	if err := c.SignIn(ctx); err != nil {
+		return nil, "", err
+	}
 
 	body, err := json.Marshal(map[string]any{"file_id": fileID})
 	if err != nil {
@@ -238,17 +249,38 @@ func (c *Client) Download(ctx context.Context, fileID int64) ([]byte, string, er
 	return text, answer.FileName, nil
 }
 
-// call makes one request to the service and decodes the answer.
+// call makes one request to the service and decodes the answer, as the
+// account when one is signed in. A token that has run out is replaced once.
 func (c *Client) call(ctx context.Context, method, path string, body []byte, into any) error {
+	base, token := c.signedIn()
+	status, err := c.send(ctx, base, token, method, path, body, into)
+	if status != http.StatusUnauthorized || token == "" {
+		return err
+	}
+	c.Session.forget(token)
+	if err := c.SignIn(ctx); err != nil {
+		return err
+	}
+	base, token = c.signedIn()
+	_, err = c.send(ctx, base, token, method, path, body, into)
+	return err
+}
+
+// send makes one request and decodes the answer. The status is zero when
+// there was no answer at all.
+func (c *Client) send(ctx context.Context, base, token, method, path string, body []byte, into any) (int, error) {
 	var reader io.Reader
 	if body != nil {
 		reader = strings.NewReader(string(body))
 	}
-	req, err := http.NewRequestWithContext(ctx, method, BaseURL+path, reader)
+	req, err := http.NewRequestWithContext(ctx, method, base+path, reader)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("Api-Key", c.Key)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
@@ -257,30 +289,30 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, int
 
 	res, err := c.client().Do(req)
 	if err != nil {
-		return fmt.Errorf("opensubtitles: %w", err)
+		return 0, fmt.Errorf("opensubtitles: %w", err)
 	}
 	defer res.Body.Close()
 
 	switch res.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Errorf("opensubtitles refused the key: %s", res.Status)
+		return res.StatusCode, fmt.Errorf("opensubtitles refused the key: %s", res.Status)
 	case http.StatusTooManyRequests, http.StatusPaymentRequired, http.StatusNotAcceptable:
 		// 406 is what a download past the day's allowance is answered with.
-		return ErrQuota
+		return res.StatusCode, ErrQuota
 	default:
-		return fmt.Errorf("opensubtitles: %s", res.Status)
+		return res.StatusCode, fmt.Errorf("opensubtitles: %s", res.Status)
 	}
 
 	// Capped for the same reason the download is.
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {
-		return fmt.Errorf("opensubtitles: %w", err)
+		return res.StatusCode, fmt.Errorf("opensubtitles: %w", err)
 	}
 	if err := json.Unmarshal(raw, into); err != nil {
-		return fmt.Errorf("opensubtitles answered with something unexpected: %w", err)
+		return res.StatusCode, fmt.Errorf("opensubtitles answered with something unexpected: %w", err)
 	}
-	return nil
+	return res.StatusCode, nil
 }
 
 func (c *Client) client() *http.Client {

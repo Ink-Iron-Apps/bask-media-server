@@ -2370,6 +2370,15 @@ views.settings = async function (main) {
     placeholder: settings.subtitleKeyStored ? 'stored' : 'not set', spellcheck: 'false',
   });
 
+  const subtitleUser = el('input', {
+    id: 'subtitle-user', type: 'text', autocomplete: 'off', spellcheck: 'false',
+    value: settings.subtitleUser || '', placeholder: 'not signed in',
+  });
+  const subtitlePassword = el('input', {
+    id: 'subtitle-password', type: 'password', autocomplete: 'new-password', spellcheck: 'false',
+    placeholder: settings.subtitleUser ? 'stored' : '',
+  });
+
   const tools = [
     ['ffprobe', settings.ffprobe, 'Durations and chapter markers during a scan'],
     ['ffmpeg', settings.ffmpeg, 'Reading audio, which is how intros are detected and subtitles timed'],
@@ -2551,6 +2560,44 @@ views.settings = async function (main) {
                 try {
                   await api('PATCH', '/settings', { subtitleKey: '' });
                   toast('Forgotten. Subtitle searching is off.');
+                  render();
+                } catch (err) { failed(err); }
+              },
+            },
+          })
+          : null),
+      el('label', { for: 'subtitle-user', text: 'OpenSubtitles username' }), subtitleUser,
+      el('label', { for: 'subtitle-password', text: 'OpenSubtitles password' }), subtitlePassword,
+      el('p', {
+        class: 'muted',
+        text: 'Optional. An account is allowed more downloads a day than a key alone. The password is checked with OpenSubtitles, then stored in this server\u2019s database, unencrypted, and in its backups.',
+      }),
+      el('div', { class: 'row' },
+        el('button', {
+          class: 'primary',
+          text: 'Sign in',
+          on: {
+            click: async () => {
+              try {
+                const done = await api('PUT', '/subtitles/account', {
+                  username: subtitleUser.value, password: subtitlePassword.value,
+                });
+                subtitlePassword.value = '';
+                toast(done.downloads ? 'Signed in: ' + done.downloads + ' downloads a day.' : 'Signed in.');
+                render();
+              } catch (err) { failed(err); }
+            },
+          },
+        }),
+        settings.subtitleUser
+          ? el('button', {
+            class: 'danger',
+            text: 'Sign out',
+            on: {
+              click: async () => {
+                try {
+                  await api('DELETE', '/subtitles/account');
+                  toast('Signed out. The password is forgotten.');
                   render();
                 } catch (err) { failed(err); }
               },
