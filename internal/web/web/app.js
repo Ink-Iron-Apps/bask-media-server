@@ -21,7 +21,8 @@ async function api(method, path, body) {
     credentials: 'same-origin',
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (res.status === 401) {
+  // Refused while signing in is a wrong token, not a session that ended.
+  if (res.status === 401 && !(method === 'POST' && path === '/session')) {
     showSignIn();
     throw new Error('signed out');
   }
