@@ -3,9 +3,11 @@ package plexapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/inknironapps/bask-media-server/internal/domain"
@@ -251,6 +253,69 @@ func TestAPlexPlaylistIsMadeAndRead(t *testing.T) {
 	entry, _ := items[0].(map[string]any)
 	if entry["playlistItemID"] == nil || entry["playlistItemID"] == "" {
 		t.Fatalf("no playlistItemID on %v", entry)
+	}
+}
+
+func TestPlexPlaylistsAreFilteredAndReordered(t *testing.T) {
+	srv, token, db := library(t)
+	ctx := context.Background()
+	sections, err := db.Sections(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byTitle := map[string]int64{}
+	for _, section := range sections {
+		byTitle[section.Title] = section.ID
+	}
+	films, _, err := db.SectionItems(ctx, byTitle["Movies"], "movie", store.Page{Size: 5})
+	if err != nil || len(films) == 0 {
+		t.Fatal("no films in the fixture")
+	}
+
+	film := itoa(films[0].ID)
+	made := post(t, srv, token, "/playlists?title=Films&type=video&uri=server://x/library/metadata/"+film+","+film+","+film)
+	id, _ := made["Metadata"].([]any)[0].(map[string]any)["ratingKey"].(string)
+
+	for query, want := range map[string]int{
+		"":                                      1,
+		"?playlistType=video":                   1,
+		"?playlistType=audio":                   0,
+		"?sectionID=" + itoa(byTitle["Movies"]): 1,
+		"?sectionID=" + itoa(byTitle["TV Shows"]): 0,
+	} {
+		listed, _ := get(t, srv, token, "/playlists"+query)["Metadata"].([]any)
+		if len(listed) != want {
+			t.Errorf("/playlists%s gave %d, want %d", query, len(listed), want)
+		}
+	}
+
+	order := func() []string {
+		var ids []string
+		for _, row := range get(t, srv, token, "/playlists/"+id+"/items")["Metadata"].([]any) {
+			ids = append(ids, fmt.Sprint(row.(map[string]any)["playlistItemID"]))
+		}
+		return ids
+	}
+	before := order()
+	if len(before) != 3 {
+		t.Fatalf("entries = %v", before)
+	}
+	a, b, c := before[0], before[1], before[2]
+	for _, step := range []struct{ entry, after, want string }{
+		{c, a, a + c + b},
+		{b, "0", b + a + c},
+		{b, c, a + c + b},
+	} {
+		path := "/playlists/" + id + "/items/" + step.entry + "/move?after=" + step.after
+		if code := put(t, srv, token, path); code != http.StatusOK {
+			t.Fatalf("PUT %s: %d", path, code)
+		}
+		if got := strings.Join(order(), ""); got != step.want {
+			t.Fatalf("after %s the order is %s, want %s", path, got, step.want)
+		}
+	}
+	if code := put(t, srv, token, "/playlists/"+id+"/items/"+a+"/move?after=999999"); code != http.StatusNotFound {
+		t.Errorf("moving after an entry that is not there: %d", code)
 	}
 }
 

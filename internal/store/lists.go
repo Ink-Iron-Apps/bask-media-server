@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -148,10 +149,24 @@ func (d *DB) CreatePlaylist(ctx context.Context, userID int64, title string) (*d
 
 // Playlists lists one account's, by name.
 func (d *DB) Playlists(ctx context.Context, userID int64) ([]domain.Playlist, error) {
+	return d.playlistsWhere(ctx, `p.user_id = ?`, userID)
+}
+
+// PlaylistsIn lists one account's that hold something from a library, by name.
+func (d *DB) PlaylistsIn(ctx context.Context, userID, sectionID int64) ([]domain.Playlist, error) {
+	only, scope := d.only("i.section_id")
+	return d.playlistsWhere(ctx,
+		`p.user_id = ? AND EXISTS (
+		   SELECT 1 FROM playlist_entries e JOIN items i ON i.id = e.item_id
+		    WHERE e.playlist_id = p.id AND i.section_id = ?`+only+`)`,
+		append([]any{userID, sectionID}, scope...)...)
+}
+
+func (d *DB) playlistsWhere(ctx context.Context, where string, args ...any) ([]domain.Playlist, error) {
 	rows, err := d.sql.QueryContext(ctx,
 		`SELECT p.id, p.user_id, p.title, p.kind, p.created_at, p.updated_at,
 		        (SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id = p.id) AS entries
-		   FROM playlists p WHERE p.user_id = ? ORDER BY p.title, p.id`, userID)
+		   FROM playlists p WHERE `+where+` ORDER BY p.title, p.id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list playlists: %w", err)
 	}
@@ -321,6 +336,27 @@ func (d *DB) RemoveFromPlaylist(ctx context.Context, userID, id int64, entryIDs 
 // The whole playlist, not the visible part of it: moving an entry while a
 // library is hidden would otherwise reorder things the mover cannot see.
 func (d *DB) MovePlaylistEntry(ctx context.Context, userID, id, entryID int64, to int) error {
+	return d.moveEntry(ctx, userID, id, entryID, func([]int64) (int, error) { return to, nil })
+}
+
+// MovePlaylistEntryAfter puts one entry straight after another, or first when
+// after is zero.
+func (d *DB) MovePlaylistEntryAfter(ctx context.Context, userID, id, entryID, after int64) error {
+	return d.moveEntry(ctx, userID, id, entryID, func(others []int64) (int, error) {
+		if after == 0 {
+			return 0, nil
+		}
+		at := slices.Index(others, after)
+		if at < 0 {
+			return 0, ErrNotFound
+		}
+		return at + 1, nil
+	})
+}
+
+// moveEntry moves an entry to where place says, given the rest of the
+// playlist in order.
+func (d *DB) moveEntry(ctx context.Context, userID, id, entryID int64, place func(others []int64) (int, error)) error {
 	if _, err := d.Playlist(ctx, userID, id); err != nil {
 		return err
 	}
@@ -350,29 +386,20 @@ func (d *DB) MovePlaylistEntry(ctx context.Context, userID, id, entryID int64, t
 		return err
 	}
 
-	from := -1
-	for i, entry := range order {
-		if entry == entryID {
-			from = i
-		}
-	}
+	from := slices.Index(order, entryID)
 	if from < 0 {
 		return ErrNotFound
 	}
-	if to < 0 {
-		to = 0
+	others := slices.Delete(slices.Clone(order), from, from+1)
+	to, err := place(others)
+	if err != nil {
+		return err
 	}
-	if to >= len(order) {
-		to = len(order) - 1
-	}
+	to = min(max(to, 0), len(others))
 	if to == from {
 		return tx.Commit()
 	}
-
-	order = append(order[:from], order[from+1:]...)
-	moved := append([]int64{}, order[:to]...)
-	moved = append(moved, entryID)
-	moved = append(moved, order[to:]...)
+	moved := slices.Insert(others, to, entryID)
 
 	// Restacked rather than nudged. A playlist is a few hundred rows at the
 	// outside, one statement each is nothing, and the alternative is the

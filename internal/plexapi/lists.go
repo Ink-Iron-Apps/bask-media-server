@@ -74,13 +74,28 @@ func (s *Server) playlists(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lists, err := s.db(r.Context()).Playlists(r.Context(), user.ID)
+	query := r.URL.Query()
+	var (
+		lists []domain.Playlist
+		err   error
+	)
+	if section, bad := strconv.ParseInt(query.Get("sectionID"), 10, 64); bad == nil {
+		lists, err = s.db(r.Context()).PlaylistsIn(r.Context(), user.ID, section)
+	} else {
+		lists, err = s.db(r.Context()).Playlists(r.Context(), user.ID)
+	}
 	if err != nil {
 		s.fail(w, "list playlists", err)
 		return
 	}
+	kind := query.Get("playlistType")
 	out := container{Identifier: "com.plexapp.plugins.library"}
 	for _, list := range lists {
+		// Plex has no word for a list of both, so one is offered either way
+		// rather than to nobody. An empty list counts as one too.
+		if kind != "" && list.Kind != domain.PlaylistMixed && string(list.Kind) != kind {
+			continue
+		}
 		out.Metadata = append(out.Metadata, playlistEntry(list))
 	}
 	out.Size = len(out.Metadata)
@@ -242,6 +257,44 @@ func (s *Server) removePlaylistItem(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if err != nil {
 		s.fail(w, "remove from playlist", err)
+		return
+	}
+	write(w, r, container{})
+}
+
+// movePlaylistItem puts one line of a playlist after another, or first when no
+// other is named.
+func (s *Server) movePlaylistItem(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r.Context())
+	if user == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("playlist"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad playlist", http.StatusBadRequest)
+		return
+	}
+	entry, err := strconv.ParseInt(r.PathValue("entry"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad item", http.StatusBadRequest)
+		return
+	}
+	var after int64
+	if named := r.URL.Query().Get("after"); named != "" {
+		if after, err = strconv.ParseInt(named, 10, 64); err != nil {
+			http.Error(w, "bad item to follow", http.StatusBadRequest)
+			return
+		}
+	}
+
+	err = s.db(r.Context()).MovePlaylistEntryAfter(r.Context(), user.ID, id, entry, after)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "no such entry", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		s.fail(w, "move in playlist", err)
 		return
 	}
 	write(w, r, container{})

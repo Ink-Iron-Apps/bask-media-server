@@ -186,6 +186,7 @@ func (s *Server) Handler() http.Handler {
 	authed("GET /playlists/{playlist}/items", s.playlistItems)
 	authed("PUT /playlists/{playlist}/items", s.playlistItems)
 	authed("DELETE /playlists/{playlist}/items/{entry}", s.removePlaylistItem)
+	authed("PUT /playlists/{playlist}/items/{entry}/move", s.movePlaylistItem)
 	authed("DELETE /playlists/{playlist}", s.deletePlaylist)
 
 	// Collections, which it keeps under the library they appear in.
