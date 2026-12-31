@@ -1,5 +1,9 @@
 # Bask Media Server
 
+> **Development is paused** (31 December 2026). The released version keeps working, and problems
+> that break it or put it at risk still get fixed. New features are not being added, and current
+> versions of Bask Media Player do not offer to connect to it.
+
 A media server that belongs to whoever runs it. One Go binary, one SQLite file,
 no runtime to install and no account service anywhere.
 
